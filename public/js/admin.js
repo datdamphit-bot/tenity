@@ -7,7 +7,7 @@
   const LET = 'ABCDEFGH';
   const TYPES = [
     ['mcq', 'Trắc nghiệm', '🔘'], ['pron', 'Phát âm', '🔊'], ['match', 'Nối nghĩa', '🔗'], ['fill', 'Điền từ', '✏️'],
-    ['cloze', 'Đục lỗ', '🕳️'], ['reading', 'Đọc hiểu', '📖'], ['order', 'Sắp xếp câu', '🧩'], ['rewrite', 'Viết lại câu', '🔁'], ['speak', 'Đọc & chấm phát âm', '🎤'],
+    ['cloze', 'Đục lỗ', '🕳️'], ['reading', 'Đọc hiểu', '📖'], ['order', 'Sắp xếp câu', '🧩'], ['rewrite', 'Viết lại câu', '🔁'], ['stress', 'Trọng âm', '🎯'], ['listening', 'Bài nghe', '🎧'], ['speak', 'Đọc & chấm phát âm', '🎤'],
   ];
   const typeName = (t) => (TYPES.find((x) => x[0] === t) || [0, t])[1];
   let site = C.mergeSite(null), cur = null, dirty = false, tab = 'list', asgList = [], rte = null;
@@ -40,6 +40,30 @@
     const blob = await resizeImage(file);
     const r = await C.api('/admin/upload', { method: 'POST', admin: true, raw: true, body: blob, headers: { 'content-type': 'image/jpeg' } });
     return r.url;
+  }
+  async function uploadAudio(file) {
+    const OK = /^audio\/(mpeg|mp3|mp4|x-m4a|m4a|aac|ogg|wav|x-wav|webm)$/;
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const map = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', webm: 'audio/webm' };
+    const type = OK.test(file.type) ? file.type : (map[ext] || 'audio/mpeg');
+    const r = await C.api('/admin/upload', { method: 'POST', admin: true, raw: true, body: file, headers: { 'content-type': type } });
+    return r.url;
+  }
+  function audioFields(q) {
+    const player = h('audio', { controls: true, style: { width: '100%', display: q.audio ? 'block' : 'none', marginTop: '6px' }, src: q.audio || '' });
+    const url = input(q, 'audio', { type: 'url', ph: 'Dán link file mp3, hoặc bấm “Tải file nghe lên”', on: (el) => { player.src = el.value; player.style.display = el.value ? 'block' : 'none'; } });
+    const file = h('input', { type: 'file', accept: 'audio/*', hidden: true });
+    file.addEventListener('change', guard(async () => {
+      const f = file.files[0]; if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { alert('File lớn hơn 5MB (' + (f.size / 1048576).toFixed(1) + 'MB). Hãy nén mp3 nhỏ hơn, hoặc dùng link Google Drive / chỉ gõ script để máy đọc.'); file.value = ''; return; }
+      C.toast('Đang tải file nghe…', 6000); const u = await uploadAudio(f);
+      q.audio = u; url.value = u; player.src = u; player.style.display = 'block'; touch(); C.toast('Đã tải file nghe ✓'); file.value = '';
+    }));
+    return h('div', {},
+      F('🎧 Cách 1 – File nghe (mp3, m4a, wav…, tối đa 5MB)', h('div', {}, h('div', { class: 'row' }, h('div', { class: 'grow' }, url), h('button', { type: 'button', class: 'btn sm', onclick: () => file.click() }, '⬆ Tải file nghe lên'), file), player)),
+      F('📎 Cách 2 – Link Google Drive (chia sẻ “Bất kỳ ai có đường liên kết”)', input(q, 'drive', { type: 'url', ph: 'https://drive.google.com/file/d/…' }), 'Nhúng trình phát của Drive. Dùng cho file nghe dài hơn 5MB; không giới hạn được số lượt nghe.'),
+      F('📝 Cách 3 – Lời bài nghe (script)', input(q, 'script', { rows: 5, ph: 'Gõ nội dung bài nghe…' }), 'Nếu không có file/link, trình duyệt sẽ đọc script bằng giọng tiếng Anh của máy. Script luôn hiện làm transcript sau khi học sinh nộp bài.'),
+      F('Số lượt nghe tối đa (0 = không giới hạn)', input(q, 'maxPlays', { type: 'number', ph: '0' })), imageField(q));
   }
   function imageField(obj, key, label) {
     key = key || 'image';
@@ -117,6 +141,8 @@
     cloze: () => ({ type: 'cloze', passage: '', blanks: [] }),
     reading: () => ({ type: 'reading', passage: '', items: [{ prompt: '', options: ['', '', '', ''], answer: 0, explain: '', explainEn: '' }] }),
     order: () => ({ type: 'order', prompt: 'Put the words in the correct order.', parts: [], explain: '', explainEn: '' }),
+    stress: () => ({ type: 'stress', mode: 'diff', prompt: 'Choose the word that has a different stress pattern from the others.', options: ['', '', '', ''], answer: 0, word: '', syllables: [], explain: '', explainEn: '' }),
+    listening: () => ({ type: 'listening', audio: '', drive: '', script: '', maxPlays: 0, items: [{ prompt: '', options: ['', '', '', ''], answer: 0, explain: '', explainEn: '' }] }),
     speak: () => ({ type: 'speak', prompt: 'Read the sentence aloud.', target: '', ipa: '', threshold: 70, explain: '', explainEn: '' }),
     rewrite: () => ({ type: 'rewrite', prompt: '', cue: '', starter: '', answers: [], explain: '', explainEn: '' }),
   };
@@ -155,7 +181,7 @@
       const pa = input(q, 'passage', { rows: 6, ph: 'Last summer, my family [1] to Da Nang. We [2] on the beach…', on: () => {} });
       pa.addEventListener('blur', sync);
       box.append(imageField(q), F('Đoạn văn (đánh dấu chỗ trống bằng [1], [2], …)', h('div', {}, pa, h('button', { type: 'button', class: 'btn sm alt', onclick: sync }, '⟳ Cập nhật chỗ trống'))), list); draw();
-    } else if (q.type === 'reading') {
+    } else if (q.type === 'reading' || q.type === 'listening') {
       const list = h('div', {});
       const draw = () => {
         list.innerHTML = '';
@@ -163,13 +189,39 @@
           F('Câu hỏi', input(it, 'prompt', { rows: 1 })), F('Đáp án', optionsEditor(it)), explainFields(it))));
         list.append(h('button', { type: 'button', class: 'btn sm', onclick: () => { q.items.push({ prompt: '', options: ['', '', '', ''], answer: 0, explain: '', explainEn: '' }); touch(); draw(); } }, '+ Thêm câu hỏi con'));
       }; draw();
-      box.append(imageField(q), F('Đoạn văn (cách đoạn bằng một dòng trống)', input(q, 'passage', { rows: 8 })), list);
+      if (q.type === 'listening') box.append(audioFields(q), list);
+      else box.append(imageField(q), F('Đoạn văn (cách đoạn bằng một dòng trống)', input(q, 'passage', { rows: 8 })), list);
     } else if (q.type === 'order') {
       const prev = h('div', { class: 'row', style: { marginTop: '6px' } });
       const showPrev = () => { prev.innerHTML = ''; (q.parts || []).forEach((p) => prev.append(h('span', { class: 'chip', text: p }))); };
       const el = h('textarea', { rows: 2, placeholder: 'She / has lived / in Hanoi / since 2015.' }); el.value = (q.parts || []).join(' / ');
       el.addEventListener('input', () => { q.parts = el.value.split(/\s*\/\s*/).map((s) => s.trim()).filter(Boolean); touch(); showPrev(); }); showPrev();
       box.append(F('Yêu cầu', input(q, 'prompt', { rows: 1 })), imageField(q), F('Câu đúng, ngăn cách các cụm bằng dấu /', h('div', {}, el, prev), 'Học sinh sẽ thấy các cụm bị xáo trộn và phải xếp lại.'), explainFields(q));
+    } else if (q.type === 'stress') {
+      if (!q.mode) q.mode = 'diff';
+      const inner = h('div', {});
+      const modeSel = h('select', {}, h('option', { value: 'diff', text: 'Chọn từ có trọng âm khác 3 từ còn lại (4 từ)' }), h('option', { value: 'syllable', text: 'Chạm vào âm tiết mang trọng âm (1 từ)' }));
+      modeSel.value = q.mode;
+      const draw = () => {
+        inner.innerHTML = '';
+        if (q.mode === 'syllable') {
+          if (!Array.isArray(q.syllables)) q.syllables = []; if (typeof q.answer !== 'number') q.answer = 0;
+          const radios = h('div', {});
+          const drawR = () => { radios.innerHTML = ''; const g = 'st' + rid(); q.syllables.forEach((sy, i) => radios.append(h('label', { class: 'opt-row' }, h('input', { type: 'radio', name: g, checked: q.answer === i, onchange: () => { q.answer = i; touch(); } }), h('b', { text: sy })))); if (!q.syllables.length) radios.append(h('div', { class: 'hint', text: 'Nhập các âm tiết ở ô trên trước.' })); };
+          const syl = h('input', { type: 'text', placeholder: 'im - por - tant' }); syl.value = q.syllables.join(' - ');
+          syl.addEventListener('input', () => { q.syllables = syl.value.split(/\s*[-\/·•]\s*/).map((x) => x.trim()).filter(Boolean); if (q.answer >= q.syllables.length) q.answer = 0; touch(); drawR(); });
+          inner.append(F('Yêu cầu', input(q, 'prompt', { rows: 1 })), F('Từ cần xét', input(q, 'word', { ph: 'important' })), F('Tách âm tiết (ngăn cách bằng dấu -)', syl), F('Chọn âm tiết mang trọng âm', radios), explainFields(q)); drawR();
+        } else {
+          inner.append(F('Câu hỏi', input(q, 'prompt', { rows: 2 })), imageField(q), F('4 từ – chọn ◉ ở từ có trọng âm KHÁC', optionsEditor(q), 'Học sinh có nút 🔊 nghe từng từ. Nên ghi trọng âm trong phần giải thích, ví dụ: **ˈta**ble (nhấn âm 1).'), explainFields(q));
+        }
+      };
+      modeSel.addEventListener('change', () => {
+        q.mode = modeSel.value;
+        if (q.mode === 'syllable') { if (!q.prompt || /different stress/.test(q.prompt)) q.prompt = 'Tap the syllable that carries the main stress.'; }
+        else { if (!Array.isArray(q.options)) q.options = ['', '', '', '']; if (!q.prompt || /Tap the syllable/.test(q.prompt)) q.prompt = 'Choose the word that has a different stress pattern from the others.'; }
+        touch(); draw();
+      });
+      box.append(F('Kiểu bài trọng âm', modeSel), inner); draw();
     } else if (q.type === 'speak') {
       box.append(F('Yêu cầu', input(q, 'prompt', { rows: 1 })), imageField(q),
         F('Từ / câu học sinh cần đọc to', input(q, 'target', { rows: 2, ph: 'Hello, my name is Lan.' }), 'Có thể là một từ (VD: vegetable) hoặc cả câu. Máy nghe học sinh đọc rồi so từng từ.'),
@@ -194,11 +246,13 @@
     else if (q.type === 'cloze') { if (!q.blanks.length) w.push('Chưa có chỗ trống [1], [2]…'); q.blanks.forEach((b, i) => mcqCheck(b, 'Chỗ trống ' + (i + 1))); }
     else if (q.type === 'reading') { if (!String(q.passage || '').trim()) w.push('Thiếu đoạn văn'); q.items.forEach((b, i) => mcqCheck(b, 'Câu con ' + (i + 1))); }
     else if (q.type === 'order') { if ((q.parts || []).length < 2) w.push('Cần ít nhất 2 cụm từ'); }
+    else if (q.type === 'stress') { if (q.mode === 'syllable') { if (!String(q.word || '').trim()) w.push('Thiếu từ cần xét'); if ((q.syllables || []).length < 2) w.push('Cần tách ít nhất 2 âm tiết'); } else mcqCheck(q, ''); }
+    else if (q.type === 'listening') { if (!q.audio && !q.drive && !String(q.script || '').trim()) w.push('Chưa có file nghe, link Drive hay script'); if (!(q.items || []).length) w.push('Chưa có câu hỏi con'); (q.items || []).forEach((b, i) => mcqCheck(b, 'Câu con ' + (i + 1))); }
     else if (q.type === 'speak') { if (!String(q.target || '').trim()) w.push('Chưa nhập từ/câu cần đọc'); }
     else if (q.type === 'rewrite') { if (!(q.answers || []).length) w.push('Chưa có đáp án'); if (!String(q.prompt || '').trim()) w.push('Thiếu câu gốc'); }
     return w;
   }
-  const qSummary = (q) => plain(q.target || q.prompt || q.text || q.passage || (q.parts || []).join(' ') || '').replace(/\{\{|\}\}/g, '').slice(0, 70);
+  const qSummary = (q) => plain(q.target || q.word || q.prompt || q.text || q.passage || q.script || (q.parts || []).join(' ') || '').replace(/\{\{|\}\}/g, '').slice(0, 70);
 
   /* ---------- Giao diện chung ---------- */
   function modal(content, title) {
@@ -319,7 +373,7 @@
     function drawQs() {
       qbox.innerHTML = ''; let total = 0;
       cur.questions.forEach((q, i) => {
-        total += q.type === 'reading' ? q.items.length : q.type === 'cloze' ? q.blanks.length : 1;
+        total += (q.type === 'reading' || q.type === 'listening') ? q.items.length : q.type === 'cloze' ? q.blanks.length : 1;
         const warns = validate(q);
         const move = (d) => (e) => { e.preventDefault(); e.stopPropagation(); const j = i + d; if (j < 0 || j >= cur.questions.length) return; [cur.questions[i], cur.questions[j]] = [cur.questions[j], cur.questions[i]]; touch(); drawQs(); };
         const sbtn = (label, title, fn, cls) => h('button', { type: 'button', class: 'btn sm ' + (cls || ''), title, onclick: fn }, label);

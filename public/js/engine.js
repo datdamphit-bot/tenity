@@ -14,7 +14,7 @@
     (A.questions || []).forEach((q, qi) => {
       const qid = q.id || ('q' + (qi + 1));
       const b = { q, qid, type: q.type, units: [] };
-      if (q.type === 'reading') (q.items || []).forEach((it, i) => b.units.push({ id: qid + '.' + (i + 1), no: ++no, data: it, kind: 'mcq', sub: true }));
+      if (q.type === 'reading' || q.type === 'listening') (q.items || []).forEach((it, i) => b.units.push({ id: qid + '.' + (i + 1), no: ++no, data: it, kind: 'mcq', sub: true }));
       else if (q.type === 'cloze') (q.blanks || []).forEach((it, i) => b.units.push({ id: qid + '.' + (i + 1), no: ++no, data: it, kind: 'mcq', sub: true, idx: i }));
       else b.units.push({ id: qid, no: ++no, data: q, kind: q.type });
       blocks.push(b);
@@ -50,7 +50,7 @@
   function mcqImpl(d, uid, ctx, o) {
     o = o || {};
     const opts = d.options || [];
-    const idxs = opts.map((_, i) => i);
+    const idxs = opts.map((_, i) => i).filter((i) => String(opts[i] == null ? '' : opts[i]).trim() !== ''); // bỏ ô đáp án để trống
     const order = ctx.shuffleOptions ? shuffle(idxs) : idxs;
     let val = null, locked = false; const labels = {}, inputs = [];
     const impl = {};
@@ -267,19 +267,84 @@
     return impl;
   }
 
+
+  /* ---- Trọng âm dạng chạm vào âm tiết ---- */
+  function syllableImpl(d) {
+    const syl = (d.syllables || []).map(String).filter(Boolean); let val = null, locked = false; const btns = [];
+    const impl = {}; const wrap = h('div', { class: 'syl' });
+    syl.forEach((sy, i) => {
+      const b = h('button', { type: 'button', class: 'chip syl-chip', text: sy, onclick: () => { if (locked) return; val = i; btns.forEach((x, k) => x.classList.toggle('sel', k === i)); impl.onChange && impl.onChange(); } });
+      btns.push(b); wrap.append(b); if (i < syl.length - 1) wrap.append(h('span', { class: 'dash', text: '·' }));
+    });
+    const lab = (i) => syl[i] + ' (' + C.tOne('syllableNo', 'vi') + ' ' + (i + 1) + ')';
+    Object.assign(impl, {
+      node: h('div', {}, h('div', { class: 'speak-target', html: fmt(d.word || syl.join('')) }), h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn sm', onclick: () => speak(plain(d.word || syl.join(''))) }, '🔊 ', ti('span', 'listen'))), ti('div', 'tapSyllable', { class: 'hint', style: { margin: '6px 0' } }), wrap),
+      answered: () => val !== null,
+      grade: () => ({ ok: val === d.answer, empty: val === null }),
+      userText: () => (val === null ? '' : lab(val)),
+      expectedText: () => (syl[d.answer] == null ? '' : lab(d.answer)),
+      mark: () => { locked = true; btns.forEach((b, i) => { b.disabled = true; b.classList.remove('sel'); if (i === d.answer) b.classList.add('ok'); else if (i === val) b.classList.add('bad'); }); },
+      promptText: () => 'Trọng âm: ' + plain(d.word || '') + ' (' + syl.join('-') + ')',
+    });
+    return impl;
+  }
+
+  /* ---- Bài nghe: file mp3 / link Drive / máy đọc script (TTS) ---- */
+  function listenBox(q, ctx) {
+    const maxPlays = Number(q.maxPlays) || 0; let plays = 0, playing = false, audio = null, token = 0;
+    const msg = h('div', { class: 'hint' }), info = h('span', { class: 'hint' });
+    const btn = h('button', { type: 'button', class: 'btn alt big' });
+    const box = h('div', { class: 'listen' });
+    const driveUrl = q.drive ? C.driveEmbedUrl(q.drive) : null;
+    const paint = () => {
+      btn.replaceChildren(playing ? '⏸ ' : '▶ ', ti('span', playing ? 'listenStop' : 'listenPlay'));
+      const out = maxPlays > 0 && plays >= maxPlays;
+      btn.disabled = !playing && out;
+      info.textContent = maxPlays > 0 ? (out ? C.t('noPlays') : C.t('playsLeft', { n: maxPlays - plays })) : '';
+    };
+    const stop = () => { token++; playing = false; try { if (audio) { audio.pause(); audio.currentTime = 0; } if (global.speechSynthesis) speechSynthesis.cancel(); } catch (e) {} paint(); };
+    ctx.stops.push(stop);
+    if (q.audio) {
+      audio = new global.Audio(); audio.preload = 'auto'; audio.src = q.audio;
+      audio.addEventListener('ended', () => { playing = false; paint(); });
+      audio.addEventListener('error', () => { playing = false; msg.textContent = C.t('audioFail'); paint(); });
+    }
+    const playTts = () => {
+      const sents = String(q.script || '').replace(/\s+/g, ' ').match(/[^.!?]+[.!?]*/g) || []; const my = ++token; let i = 0;
+      const next = () => {
+        if (my !== token) return;
+        if (i >= sents.length) { playing = false; paint(); return; }
+        const u = new global.SpeechSynthesisUtterance(sents[i++].trim()); u.lang = 'en-US'; u.rate = 0.9; u.onend = next; u.onerror = () => { if (my === token) { playing = false; msg.textContent = C.t('audioFail'); paint(); } };
+        speechSynthesis.speak(u);
+      };
+      try { speechSynthesis.cancel(); } catch (e) {} next();
+    };
+    btn.addEventListener('click', () => {
+      if (playing) { stop(); return; }
+      if (maxPlays > 0 && plays >= maxPlays) return;
+      msg.textContent = ''; plays++; playing = true; paint();
+      if (audio) { audio.currentTime = 0; const pr = audio.play(); if (pr && pr.catch) pr.catch(() => { playing = false; msg.textContent = C.t('audioFail'); paint(); }); }
+      else playTts();
+    });
+    if (driveUrl) box.append(h('iframe', { src: driveUrl, class: 'drive-audio', allow: 'autoplay', title: 'audio' }));
+    if (q.audio || (!driveUrl && q.script)) box.append(h('div', { class: 'row' }, btn, info));
+    box.append(ti('div', 'listenTip', { class: 'hint' }), msg); paint();
+    return box;
+  }
+
   /* ---------- Dựng một khối câu hỏi ---------- */
   const numLabel = (nos) => {
     if (nos.length === 1) return String(nos[0]);
     const contiguous = nos.every((n, i) => i === 0 || n === nos[i - 1] + 1);
     return contiguous ? nos[0] + '–' + nos[nos.length - 1] : nos.join(', ');
   };
-  const AUTO = new Set(['mcq', 'pron']);
+  const AUTO = new Set(['mcq', 'pron', 'stress']);
 
   function buildBlock(block, ctx, only) {
     const q = block.q;
     const shown = block.units.filter((u) => !only || only.has(u.id));
     const card = h('section', { class: 'qcard', 'data-type': block.type });
-    const units = [];
+    const units = []; let transcriptEl = null;
     card.append(h('div', { class: 'qhead' },
       h('span', { class: 'qno', text: C.t('question') + ' ' + numLabel(shown.map((u) => u.no)) }),
       ti('span', 'type_' + block.type, { class: 'qtype' })));
@@ -299,6 +364,7 @@
         const mine = units.filter((x) => x.block === block);
         card.classList.toggle('bad', mine.some((x) => x.checked && !x.g.ok));
         card.classList.toggle('ok', mine.every((x) => x.checked) && mine.every((x) => x.g.ok));
+        if (transcriptEl && mine.every((x) => x.checked)) transcriptEl.hidden = false;
         return g;
       };
       impl.onChange = () => {
@@ -312,13 +378,18 @@
       host.append(h('div', { style: { marginTop: '8px' } }, h('button', { type: 'button', class: 'btn sm alt', onclick: () => { if (unit.impl.answered()) unit.check(); else C.toast(C.t('none')); } }, '✓ ', ti('span', 'check'))));
     };
 
-    if (block.type === 'reading') {
+    if (block.type === 'reading' || block.type === 'listening') {
       card.append(img(q.image));
+      if (block.type === 'listening') {
+        card.append(listenBox(q, ctx));
+        if (q.script && String(q.script).trim()) transcriptEl = h('details', { class: 'transcript', hidden: true, open: true }, h('summary', {}, '📝 ', ti('b', 'transcript')), h('div', { class: 'passage', html: fmt(q.script) }));
+      }
       if (q.passage) card.append(h('div', { class: 'passage', html: String(q.passage).split(/\n{2,}/).map((p) => '<p>' + fmt(p) + '</p>').join('') }));
       shown.forEach((u) => {
         const unit = mkUnit(u, mcqImpl(u.data, 'r' + block.qid + u.id, ctx));
         card.append(h('div', { class: 'subq' }, h('div', { class: 'qprompt', html: '<span class="qno" style="margin-right:6px">' + u.no + '</span>' + fmt(u.data.prompt) }), img(u.data.image), unit.impl.node, unit.explEl));
       });
+      if (transcriptEl) card.append(transcriptEl);
     } else if (block.type === 'cloze') {
       card.append(img(q.image));
       const pass = h('div', { class: 'passage' });
@@ -337,7 +408,8 @@
     } else {
       const u = shown[0];
       let impl;
-      if (u.kind === 'mcq' || u.kind === 'pron') impl = mcqImpl(q, 'q' + block.qid, ctx, { speak: u.kind === 'pron' });
+      if (u.kind === 'stress' && q.mode === 'syllable') impl = syllableImpl(q);
+      else if (u.kind === 'mcq' || u.kind === 'pron' || u.kind === 'stress') impl = mcqImpl(q, 'q' + block.qid, ctx, { speak: u.kind !== 'mcq' });
       else if (u.kind === 'fill') impl = fillImpl(q);
       else if (u.kind === 'match') impl = matchImpl(q);
       else if (u.kind === 'order') impl = orderImpl(q);
@@ -346,7 +418,7 @@
       else { card.append(h('div', { class: 'hint', text: 'Loại câu không hỗ trợ: ' + u.kind })); return { el: card, units: [] }; }
       const unit = mkUnit(u, impl);
       card.append(img(q.image));
-      if (u.kind === 'mcq' || u.kind === 'pron') card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) }));
+      if (u.kind === 'mcq' || u.kind === 'pron' || u.kind === 'stress') card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) }));
       else if (u.kind === 'fill') {
         if (q.prompt) card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) }));
         if (q.bank) card.append(h('div', { class: 'bank' }, ti('b', 'bank'), ...String(q.bank).split(/[,;/]/).map((w) => w.trim()).filter(Boolean).map((w) => h('span', { text: w }))));
@@ -360,7 +432,7 @@
   function render(host, A, opts) {
     opts = opts || {};
     const only = opts.only ? new Set(opts.only) : null;
-    const ctx = { instant: !!opts.instant, shuffleOptions: !!(A.settings && A.settings.shuffleOptions) };
+    const ctx = { instant: !!opts.instant, shuffleOptions: !!(A.settings && A.settings.shuffleOptions), stops: [] };
     host.innerHTML = '';
     const units = [], cards = [];
     enumerate(A).blocks.forEach((b) => {
@@ -371,6 +443,7 @@
     const ctrl = {
       units, onChange: null,
       answeredCount: () => units.filter((u) => u.impl.answered()).length,
+      stopMedia: () => ctx.stops.forEach((f) => { try { f(); } catch (e) {} }),
       finalize: () => units.forEach((u) => u.check()),
       collect: () => {
         const details = units.map((u) => {
@@ -477,6 +550,7 @@
     }
     function start(onlySet) {
       submitted = false; only = onlySet || null; resultBox.innerHTML = '';
+      if (ctrl) ctrl.stopMedia();
       ctrl = render(quiz, A, { instant: !!(A.settings && A.settings.instant), only });
       ctrl.onChange = updateProg; updateProg(); foot.hidden = false; t0 = Date.now(); startTimer();
       try { bar.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
@@ -485,7 +559,7 @@
       if (submitted || !ctrl.units.length) return;
       const un = ctrl.units.length - ctrl.answeredCount();
       if (!auto && un > 0 && !global.confirm(t('confirmSubmit', { n: un }))) return;
-      submitted = true; stopTimer(); ctrl.finalize();
+      submitted = true; stopTimer(); ctrl.stopMedia(); ctrl.finalize();
       const res = ctrl.collect(); lastRes = res; foot.hidden = true;
       const status = h('div', { class: 'stat' });
       showResult(res, status);
@@ -521,7 +595,7 @@
       try { resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
     }
     start(null);
-    return { destroy: () => { stopTimer(); stopHl(); }, submit: () => submit(true), get ctrl() { return ctrl; }, get last() { return lastRes; } };
+    return { destroy: () => { stopTimer(); stopHl(); if (ctrl) ctrl.stopMedia(); }, submit: () => submit(true), get ctrl() { return ctrl; }, get last() { return lastRes; } };
   }
 
   global.Engine = { enumerate, parseFill, render, play, normRewrite, initHighlighter, wrapRange, speakScore };
