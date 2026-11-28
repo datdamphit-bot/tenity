@@ -106,6 +106,134 @@
     return r.data.text;
   }
 
+
+  /* ====== Nhập bằng AI: prompt chuẩn + đọc JSON ====== */
+  const AI_PROMPT = [
+    'Bạn là trợ lý soạn bài tập tiếng Anh. Tôi sẽ gửi đề bài (chữ dán vào, ảnh chụp hoặc file Word). Hãy chuyển TẤT CẢ câu hỏi thành MỘT khối JSON đúng định dạng bên dưới để nhập vào website bài tập.',
+    '',
+    'QUY TẮC BẮT BUỘC',
+    '1. Chỉ trả về MỘT khối code ```json ... ``` hợp lệ, không viết thêm chữ nào bên ngoài khối đó.',
+    '2. Giữ nguyên nội dung câu hỏi và các đáp án gốc, không tự sửa đề, không bỏ sót câu nào, giữ đúng thứ tự.',
+    '3. Nếu đề đã có đáp án thì dùng đáp án đó. Nếu chưa có thì tự giải. Nếu không chắc chắn, vẫn chọn đáp án khả dĩ nhất và ghi lý do nghi ngờ vào trường "note" (không nghi ngờ thì để "note" là "").',
+    '4. Với MỖI câu viết "explain" bằng tiếng Việt, chi tiết và đúng trọng tâm: nêu quy tắc ngữ pháp/từ vựng, dấu hiệu nhận biết, dịch nghĩa từ khó, và vì sao các đáp án còn lại sai. Có thể dùng **in đậm** cho từ khóa. Viết thêm "explainEn" là bản tiếng Anh ngắn gọn 1–2 câu.',
+    '5. "answer" của câu có đáp án A/B/C/D là MỘT CHỮ CÁI (A, B, C, D…) theo thứ tự trong "options". KHÔNG ghi tiền tố "A." vào nội dung options.',
+    '6. Dùng __chữ__ để gạch chân (bài phát âm/trọng âm: gạch chân phần cần chú ý, ví dụ "b__oo__k"). Ngoài __gạch chân__ và **in đậm** thì không dùng Markdown khác.',
+    '7. Giữ nguyên chữ hoa/thường và dấu câu của đề. Nhớ escape dấu ngoặc kép bên trong chuỗi JSON.',
+    '',
+    'CHỌN "type" THEO DẠNG ĐỀ',
+    '- mcq: trắc nghiệm A/B/C/D thông thường',
+    '- pron: chọn từ có phần gạch chân phát âm khác',
+    '- stress: chọn từ có trọng âm khác (mode "diff"), hoặc chọn âm tiết mang trọng âm của 1 từ (mode "syllable")',
+    '- match: nối từ/cụm với nghĩa hoặc vế tương ứng',
+    '- fill: điền từ vào chỗ trống, học sinh tự gõ (đáp án đặt trong {{ }}, nhiều đáp án đúng cách nhau bằng |)',
+    '- cloze: đoạn văn có nhiều chỗ trống đánh số, mỗi chỗ chọn A/B/C/D (chỗ trống ghi [1], [2], … trong "passage")',
+    '- reading: đoạn văn kèm các câu hỏi trắc nghiệm',
+    '- listening: bài nghe (đặt lời bài nghe vào "script" nếu đề có, không có thì để ""), kèm các câu hỏi trắc nghiệm',
+    '- order: sắp xếp các từ/cụm thành câu hoàn chỉnh',
+    '- rewrite: viết lại câu với từ gợi ý',
+    '',
+    'ĐỊNH DẠNG (mỗi dạng một ví dụ, bỏ các trường không cần):',
+    '```json',
+    '{ "questions": [',
+    '  { "type": "mcq", "prompt": "She ___ to school every day.", "options": ["go", "goes", "going", "gone"], "answer": "B", "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "pron", "prompt": "Choose the word whose underlined part is pronounced differently.", "options": ["b__oo__k", "f__oo__d", "m__oo__n", "s__oo__n"], "answer": "A", "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "stress", "mode": "diff", "prompt": "Choose the word that has a different stress pattern.", "options": ["table", "begin", "happy", "lesson"], "answer": "B", "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "stress", "mode": "syllable", "prompt": "Tap the stressed syllable.", "word": "important", "syllables": ["im", "por", "tant"], "stressedSyllable": 2, "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "match", "prompt": "Match each word with its meaning.", "pairs": [ { "l": "happy", "r": "vui vẻ" }, { "l": "tired", "r": "mệt mỏi" } ], "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "fill", "prompt": "Fill in the blanks.", "text": "My brother {{plays}} football, but he {{doesn\'t|does not}} play tennis.", "bank": "play, plays", "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "cloze", "passage": "Last summer, we [1] to Da Nang and [2] seafood.", "blanks": [ { "options": ["go", "went", "goes", "going"], "answer": "B", "explain": "...", "explainEn": "..." }, { "options": ["eat", "ate", "eaten", "eats"], "answer": "B", "explain": "...", "explainEn": "..." } ], "note": "" },',
+    '  { "type": "reading", "passage": "Đoạn văn…", "items": [ { "prompt": "Câu hỏi?", "options": ["…", "…", "…", "…"], "answer": "C", "explain": "...", "explainEn": "..." } ], "note": "" },',
+    '  { "type": "listening", "script": "Lời bài nghe (hoặc rỗng)", "maxPlays": 2, "items": [ { "prompt": "Câu hỏi?", "options": ["…", "…", "…", "…"], "answer": "A", "explain": "...", "explainEn": "..." } ], "note": "" },',
+    '  { "type": "order", "prompt": "Put the words in the correct order.", "parts": ["She", "has lived", "in Hanoi", "since 2015."], "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "rewrite", "prompt": "I haven\'t seen him for two years.", "cue": "last", "starter": "", "answers": ["The last time I saw him was two years ago."], "explain": "...", "explainEn": "...", "note": "" }',
+    '] }',
+    '```',
+    '',
+    'Bây giờ hãy chuyển đề sau (hoặc ảnh/file tôi đính kèm) thành JSON:',
+    '',
+  ].join('\n');
+
+  const str = (v) => (v == null ? '' : String(v));
+  const cleanOpt = (o) => str(o).replace(/^\s*[A-H][.)]\s+/, '').trim();
+  // đáp án: chữ cái A–H (ưu tiên) hoặc số thứ tự bắt đầu từ 1
+  function toIdx(v, n) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return v >= 1 && v <= n ? v - 1 : null;
+    const t = String(v).trim(); let m = /^([A-Ha-h])(?![A-Za-z])/.exec(t);
+    if (m) { const i = LET.indexOf(m[1].toUpperCase()); return i < n ? i : null; }
+    if (/^\d+$/.test(t)) { const k = Number(t); return k >= 1 && k <= n ? k - 1 : null; }
+    return null;
+  }
+  function normMcq(d) {
+    d = d || {}; const options = (Array.isArray(d.options) ? d.options : []).map(cleanOpt); const idx = toIdx(d.answer, options.length);
+    const o = { prompt: str(d.prompt), options, answer: idx == null ? 0 : idx, explain: str(d.explain), explainEn: str(d.explainEn) };
+    if (idx == null) o._missing = true; return o;
+  }
+  const TYPE_ALIAS = { mcq: 'mcq', multiplechoice: 'mcq', pron: 'pron', pronunciation: 'pron', stress: 'stress', match: 'match', matching: 'match', fill: 'fill', cloze: 'cloze', reading: 'reading', listening: 'listening', order: 'order', rewrite: 'rewrite', speak: 'speak' };
+  function normQuestion(raw) {
+    if (!raw || typeof raw !== 'object') throw new Error('mục không phải đối tượng');
+    const type = TYPE_ALIAS[String(raw.type || '').toLowerCase().replace(/[^a-z]/g, '')];
+    if (!type) throw new Error('không nhận ra type "' + raw.type + '"');
+    const base = { id: uid(), type, _review: true };
+    if (raw.note && String(raw.note).trim()) base._note = String(raw.note).trim();
+    const ex = { explain: str(raw.explain), explainEn: str(raw.explainEn) };
+    if (type === 'mcq' || type === 'pron') return Object.assign(base, normMcq(raw), { type });
+    if (type === 'stress') {
+      if (String(raw.mode || '').toLowerCase() === 'syllable') {
+        const syl = (Array.isArray(raw.syllables) ? raw.syllables : []).map(str).filter(Boolean); const idx = toIdx(raw.stressedSyllable != null ? raw.stressedSyllable : raw.answer, syl.length);
+        const q = Object.assign(base, ex, { mode: 'syllable', prompt: str(raw.prompt) || 'Tap the syllable that carries the main stress.', word: str(raw.word), syllables: syl, answer: idx == null ? 0 : idx });
+        if (idx == null) q._missing = true; return q;
+      }
+      return Object.assign(base, normMcq(raw), { mode: 'diff', prompt: str(raw.prompt) || 'Choose the word that has a different stress pattern from the others.' });
+    }
+    if (type === 'match') return Object.assign(base, ex, { prompt: str(raw.prompt) || 'Match each word with its meaning.', pairs: (Array.isArray(raw.pairs) ? raw.pairs : []).map((p) => ({ l: str(p.l != null ? p.l : p.left), r: str(p.r != null ? p.r : p.right) })) });
+    if (type === 'fill') {
+      let text = str(raw.text || raw.prompt_text);
+      if (!/\{\{.*?\}\}/.test(text)) { const a = raw.answers || raw.answer; const ans = Array.isArray(a) ? a.join('|') : str(a); if (ans) text = /_{2,}|…+|\.{4,}/.test(text) ? text.replace(/_{2,}|…+|\.{4,}/, '{{' + ans + '}}') : text + ' {{' + ans + '}}'; }
+      const q = Object.assign(base, ex, { prompt: str(raw.prompt), text, bank: Array.isArray(raw.bank) ? raw.bank.join(', ') : str(raw.bank) });
+      if (!/\{\{.*?\}\}/.test(text)) q._missing = true; return q;
+    }
+    if (type === 'cloze') {
+      const passage = str(raw.passage); const nums = (passage.match(/\[(\d+)\]/g) || []).map((x) => Number(x.slice(1, -1))); const n = Math.max(nums.length ? Math.max(...nums) : 0, (raw.blanks || []).length);
+      const blanks = []; for (let i = 0; i < n; i++) blanks.push(normMcq((raw.blanks || [])[i] || {}));
+      const q = Object.assign(base, { passage, blanks }); if (blanks.some((b) => b._missing)) q._missing = true;
+      blanks.forEach((b) => delete b._missing); return q;
+    }
+    if (type === 'reading' || type === 'listening') {
+      const items = (Array.isArray(raw.items) ? raw.items : (raw.questions || [])).map(normMcq); const q = Object.assign(base, { items });
+      if (items.some((b) => b._missing)) q._missing = true; items.forEach((b) => delete b._missing);
+      if (type === 'reading') q.passage = str(raw.passage); else Object.assign(q, { script: str(raw.script || raw.passage), audio: '', drive: '', maxPlays: Number(raw.maxPlays) || 0 });
+      return q;
+    }
+    if (type === 'order') {
+      let parts = Array.isArray(raw.parts) ? raw.parts.map(str) : str(raw.sentence || raw.parts).split(/\s*\/\s*/);
+      return Object.assign(base, ex, { prompt: str(raw.prompt) || 'Put the words in the correct order.', parts: parts.map((x) => x.trim()).filter(Boolean) });
+    }
+    if (type === 'rewrite') {
+      const a = raw.answers != null ? raw.answers : raw.answer; const answers = (Array.isArray(a) ? a : (a ? [a] : [])).map(str).filter(Boolean);
+      const q = Object.assign(base, ex, { prompt: str(raw.prompt), cue: str(raw.cue), starter: str(raw.starter), answers }); if (!answers.length) q._missing = true; return q;
+    }
+    return Object.assign(base, ex, { prompt: str(raw.prompt) || 'Read the sentence aloud.', target: str(raw.target), ipa: str(raw.ipa), threshold: Number(raw.threshold) || 70 }); // speak
+  }
+  function extractJson(text) {
+    let t = String(text || '').replace(/^﻿/, ''); const f = /```(?:json)?\s*([\s\S]*?)```/i.exec(t); if (f) t = f[1];
+    const a = t.search(/[\[{]/); if (a < 0) return null; const close = t[a] === '{' ? '}' : ']', b = t.lastIndexOf(close); return b > a ? t.slice(a, b + 1) : null;
+  }
+  // Trả về { questions, errors }. Ném lỗi nếu không phải JSON.
+  function parseJson(text) {
+    const js = extractJson(text); if (!js) throw new Error('Không thấy khối JSON. Hãy chép toàn bộ phần AI trả lời.');
+    let data;
+    try { data = JSON.parse(js); }
+    catch (e1) {
+      try { data = JSON.parse(js.replace(/[“”]/g, '"').replace(/,\s*([}\]])/g, '$1')); }
+      catch (e2) { throw new Error('JSON bị lỗi cú pháp (' + e1.message + '). Hãy nhờ AI "xuất lại JSON hợp lệ".'); }
+    }
+    const arr = Array.isArray(data) ? data : (data.questions || data.items || []);
+    const questions = [], errors = [];
+    arr.forEach((r, i) => { try { questions.push(normQuestion(r)); } catch (e) { errors.push('Mục ' + (i + 1) + ': ' + e.message); } });
+    return { questions, errors };
+  }
+
   const FORMAT_HELP = [
     '1. She ___ to school every day.',
     'A. go   B. goes   C. going   D. gone',
@@ -120,6 +248,6 @@
     '1.B 2.A 3.C',
   ].join('\n');
 
-  global.Importer = { parseText, htmlToMarked, docxToText, imageToText, FORMAT_HELP, parseKeyLine, splitInlineOptions };
+  global.Importer = { AI_PROMPT, parseJson, normQuestion, parseText, htmlToMarked, docxToText, imageToText, FORMAT_HELP, parseKeyLine, splitInlineOptions };
   if (typeof module !== 'undefined') module.exports = global.Importer;
 })(typeof window !== 'undefined' ? window : globalThis);

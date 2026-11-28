@@ -70,11 +70,15 @@
     const prev = h('img', { style: { maxHeight: '70px', borderRadius: '8px', display: obj[key] ? 'block' : 'none' }, src: obj[key] || '' });
     const url = input(obj, key, { type: 'url', ph: 'Dán link ảnh, hoặc bấm “Tải ảnh lên”', on: (el) => { prev.src = el.value; prev.style.display = el.value ? 'block' : 'none'; } });
     const file = h('input', { type: 'file', accept: 'image/*', hidden: true });
-    file.addEventListener('change', guard(async () => {
-      if (!file.files[0]) return; C.toast('Đang tải ảnh…');
-      const u = await uploadImage(file.files[0]); obj[key] = u; url.value = u; prev.src = u; prev.style.display = 'block'; touch(); C.toast('Đã tải ảnh ✓'); file.value = '';
-    }));
-    return F(label || '🖼️ Hình ảnh (tuỳ chọn)', h('div', {}, h('div', { class: 'row' }, h('div', { class: 'grow' }, url), h('button', { type: 'button', class: 'btn sm', onclick: () => file.click() }, '⬆ Tải ảnh lên'), file), prev));
+    const put = guard(async (f) => {
+      C.toast('Đang tải ảnh…');
+      const u = await uploadImage(f); obj[key] = u; url.value = u; prev.src = u; prev.style.display = 'block'; touch(); C.toast('Đã tải ảnh ✓');
+    });
+    file.addEventListener('change', () => { if (file.files[0]) put(file.files[0]).then(() => { file.value = ''; }); });
+    const wrap = h('div', { class: 'imgfield' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, url), h('button', { type: 'button', class: 'btn sm', onclick: () => file.click() }, '⬆ Tải ảnh lên'), file), prev,
+      h('div', { class: 'hint', text: '💡 Copy ảnh rồi bấm Cmd+V (Ctrl+V trên Windows) ngay trong khung câu hỏi này – ảnh tự động tải lên.' }));
+    wrap._put = put;
+    return F(label || '🖼️ Hình ảnh (tuỳ chọn)', wrap);
   }
   function explainFields(d) {
     return h('div', { class: 'two' }, F('💡 Giải thích (tiếng Việt)', input(d, 'explain', { rows: 3, ph: 'Vì sao đáp án này đúng? Nêu quy tắc, mẹo nhận biết…' })), F('💡 Explanation (English, optional)', input(d, 'explainEn', { rows: 3 })));
@@ -239,6 +243,7 @@
   function validate(q) {
     const w = [];
     const mcqCheck = (d, tag) => { if (!String(d.prompt || '').trim() && tag) w.push(tag + ': thiếu câu hỏi'); const o = (d.options || []).filter((x) => String(x).trim()); if (o.length < 2) w.push((tag || 'Câu') + ': cần ít nhất 2 đáp án'); if (!String((d.options || [])[d.answer] || '').trim()) w.push((tag || 'Câu') + ': đáp án đúng đang trống'); };
+    if (q._note) w.push('AI ghi chú: ' + q._note);
     if (q._missing) w.push('Chưa có đáp án đúng (nhập từ file) – hãy bổ sung');
     if (q.type === 'mcq' || q.type === 'pron') mcqCheck(q, '');
     else if (q.type === 'fill') { const s = E.parseFill(q.text).filter((x) => x.t === 'blank'); if (!s.length) w.push('Chưa có chỗ trống {{…}}'); if (s.some((x) => !x.answers.length || x.answers[0] === '???')) w.push('Có chỗ trống chưa có đáp án'); }
@@ -349,7 +354,25 @@
     rte = makeRte(cur.notes);
     const notes = h('div', { class: 'card' }, h('h3', { text: '📌 Ghi chú trước bài tập' }), h('div', { class: 'hint', text: 'Học sinh thấy phần này trước khi làm (và xem lại được trong lúc làm). Chèn chữ, ảnh (tải lên hoặc dán), link/nhúng Google Drive ngữ pháp. File Drive cần chia sẻ “Bất kỳ ai có đường liên kết”.' }), rte.el);
 
-    // Nhập từ Word / ảnh / văn bản
+    // Nhập bằng AI (khuyên dùng)
+    const aiTxt = h('textarea', { rows: 7, class: 'ctl', placeholder: 'Dán toàn bộ câu trả lời của AI (khối JSON) vào đây…' });
+    const aiStatus = h('div', { class: 'hint' });
+    const aiPanel = h('details', { class: 'card', style: { marginTop: '12px' }, open: true }, h('summary', { style: { fontWeight: 800, cursor: 'pointer' }, text: '🤖 Nhập nhanh bằng AI (khuyên dùng) – AI soạn luôn lời giải thích' }),
+      h('ol', { class: 'hint', style: { paddingLeft: '18px' } },
+        h('li', { text: 'Bấm “Chép prompt chuẩn”.' }),
+        h('li', { text: 'Mở ChatGPT / Claude / Gemini, dán prompt, rồi dán đề (chữ) hoặc đính kèm ảnh / file Word ngay bên dưới prompt.' }),
+        h('li', { text: 'Chép toàn bộ câu trả lời của AI, dán vào ô dưới và bấm “Thêm vào bài”.' }),
+        h('li', { text: 'Các câu mới có dấu ⚠: kiểm tra đáp án, chỉnh lời giải thích rồi bấm “✓ Đã kiểm tra”.' })),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn alt', onclick: async () => {
+        try { await navigator.clipboard.writeText(I.AI_PROMPT); C.toast('Đã chép prompt ✓ – dán vào AI'); }
+        catch (e) { aiTxt.value = I.AI_PROMPT; aiTxt.select(); C.toast('Không tự chép được – prompt đã hiện trong ô, hãy chép thủ công'); } } }, '📋 Chép prompt chuẩn')), aiTxt, aiStatus,
+      h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { type: 'button', class: 'btn primary', onclick: () => {
+        let r; try { r = I.parseJson(aiTxt.value); } catch (e) { aiStatus.textContent = '⚠ ' + e.message; return; }
+        if (!r.questions.length) { aiStatus.textContent = '⚠ Không có câu hỏi nào. ' + r.errors.join(' '); return; }
+        r.questions.forEach((q) => { q._open = false; cur.questions.push(q); }); aiTxt.value = '';
+        aiStatus.textContent = r.errors.length ? 'Đã thêm ' + r.questions.length + ' câu. Bỏ qua: ' + r.errors.join('; ') : ''; touch(); drawQs(); C.toast('Đã thêm ' + r.questions.length + ' câu ✓ – kiểm tra các câu có dấu ⚠'); } }, '➕ Thêm vào bài')));
+
+    // Nhập từ Word / ảnh / văn bản (cách cũ)
     const txt = h('textarea', { rows: 8, placeholder: I.FORMAT_HELP, class: 'ctl' });
     const status = h('div', { class: 'hint' });
     const fileIn = h('input', { type: 'file', accept: '.docx,image/*', multiple: true, hidden: true });
@@ -361,7 +384,7 @@
       }
       status.textContent = 'Xong. Hãy xem lại văn bản (OCR có thể sai chữ) rồi bấm “Phân tích thành câu hỏi”.'; fileIn.value = '';
     }));
-    const importer = h('details', { class: 'card', style: { marginTop: '12px' } }, h('summary', { style: { fontWeight: 800, cursor: 'pointer' }, text: '📥 Nhập câu hỏi từ file Word / ảnh / văn bản' }),
+    const importer = h('details', { class: 'card', style: { marginTop: '12px' } }, h('summary', { style: { fontWeight: 800, cursor: 'pointer' }, text: '📥 Cách cũ: đọc trực tiếp từ Word / ảnh (dễ lỗi hơn)' }),
       h('p', { class: 'hint', text: 'Chọn file .docx hoặc ảnh chụp đề → văn bản hiện bên dưới → chỉnh lại nếu cần → bấm Phân tích. Câu nhập vào có dấu ⚠ để bạn kiểm tra đáp án trước khi đăng. Trắc nghiệm có 4 đáp án A–D; câu không có đáp án A–D sẽ thành bài điền từ.' }),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn alt', onclick: () => fileIn.click() }, '📎 Chọn file Word / ảnh'), fileIn, status), txt,
       h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { type: 'button', class: 'btn primary', onclick: () => {
@@ -418,7 +441,7 @@
       const nb = doc.notes && doc.notes.trim() ? h('details', { class: 'notes', open: true }, h('summary', {}, h('b', { text: '📌 ' + C.tOne('notes', 'vi') })), h('div', { class: 'notes-body', html: C.sanitize(doc.notes) })) : null;
       const p = E.play(host, doc, { preview: true, notesNode: nb, onExit: () => m.close() }); m.onClose(() => p.destroy());
     }
-    view.replaceChildren(saveBar, meta, h('div', { style: { height: '12px' } }), notes, importer, h('h2', { text: '📝 Câu hỏi' }), qbox, addBar);
+    view.replaceChildren(saveBar, meta, h('div', { style: { height: '12px' } }), notes, aiPanel, importer, h('h2', { text: '📝 Câu hỏi' }), qbox, addBar);
     drawQs(); showShare();
   }
 
@@ -526,11 +549,23 @@
     view.replaceChildren(h('div', { class: 'card' }, h('h2', { text: '❓ Hướng dẫn nhanh' }),
       h('h3', { text: '1. Giao bài cho học sinh' }), h('p', { html: 'Soạn bài → bật “🟢 Đăng cho học sinh làm” → <b>Lưu</b> → bấm “🔗 Chép link” rồi gửi link cho học sinh (Zalo, nhóm lớp…). Học sinh mở link, nhập tên và làm ngay, <b>không cần đăng nhập</b>. Muốn gửi cả lớp: gửi <code>' + esc(location.origin) + '</code> để các em tự chọn lớp.' }),
       h('h3', { text: '2. Cú pháp nhanh khi soạn' }), code('__chữ__           → gạch chân (dùng cho bài phát âm: b__oo__k)\n**chữ**           → in đậm\nĐiền từ:  She {{goes}} to school.   |  nhiều đáp án: {{don\'t|do not}}\nĐục lỗ:   Last summer, we [1] to Da Nang and [2] seafood.\nSắp xếp:  She / has lived / in Hanoi / since 2015.\nViết lại: mỗi dòng một đáp án chấp nhận được'),
-      h('h3', { text: '3. Nhập câu hỏi từ Word / ảnh' }), code(I.FORMAT_HELP), h('p', { class: 'hint', text: 'Word: dùng .docx. Chữ gạch chân trong Word được giữ lại (hữu ích cho bài phát âm); nếu bạn in đậm đúng 1 đáp án thì hệ thống coi đó là đáp án đúng. Ảnh: nhận dạng chữ (OCR) chạy ngay trên máy bạn, chữ in rõ nét cho kết quả tốt, chữ viết tay hoặc ảnh mờ có thể sai nhiều – luôn xem lại các câu có dấu ⚠.' }),
+      h('h3', { text: '3. Nhập câu hỏi bằng AI (khuyên dùng)' }), h('p', { text: 'Trong tab Soạn bài, mục “🤖 Nhập nhanh bằng AI”: chép prompt chuẩn → dán vào ChatGPT/Claude cùng đề (chữ, ảnh hoặc Word) → dán kết quả JSON về → AI đã soạn sẵn đáp án và lời giải thích, bạn chỉ cần chỉnh lại. Ảnh minh hoạ: copy ảnh rồi Cmd+V trong khung câu hỏi.' }), code(I.AI_PROMPT), h('h3', { text: '3b. Cách cũ: Word / ảnh' }), code(I.FORMAT_HELP), h('p', { class: 'hint', text: 'Word: dùng .docx. Chữ gạch chân trong Word được giữ lại (hữu ích cho bài phát âm); nếu bạn in đậm đúng 1 đáp án thì hệ thống coi đó là đáp án đúng. Ảnh: nhận dạng chữ (OCR) chạy ngay trên máy bạn, chữ in rõ nét cho kết quả tốt, chữ viết tay hoặc ảnh mờ có thể sai nhiều – luôn xem lại các câu có dấu ⚠.' }),
       h('h3', { text: '4. Ghi chú & Google Drive' }), h('p', { text: 'Trong tab Soạn bài, phần “Ghi chú trước bài tập” cho phép chèn chữ, ảnh (tải lên hoặc dán trực tiếp), nút mở file Drive (“Link Drive”) hoặc nhúng xem ngay trong trang (“Nhúng Drive”). Trên Google Drive nhớ chia sẻ file ở chế độ “Bất kỳ ai có đường liên kết – Người xem”.' }),
       h('h3', { text: '5. Xem điểm & lỗi sai' }), h('p', { text: 'Tab Kết quả: xem từng lượt nộp, bấm “Chi tiết” để thấy từng câu sai (em chọn gì, đáp án đúng là gì), danh sách câu cả lớp hay sai nhất, và xuất file Excel (CSV).' }),
       h('h3', { text: '6. Lưu ý bảo mật' }), h('p', { text: 'Bài được chấm ngay trên máy học sinh để các em xem đáp án tức thì, nên học sinh biết kỹ thuật có thể xem được đáp án trong mã trang. Điểm được ghi nhận theo thông tin học sinh gửi lên, phù hợp cho bài tập về nhà/luyện tập, không nên dùng cho thi chính thức. Link trang quản trị không được chia sẻ ở trang học sinh; mật khẩu quản trị nằm ở biến môi trường ADMIN_PASSWORD trên Netlify.' })));
   }
+
+  // Dán ảnh (Cmd/Ctrl+V) vào ô hình ảnh gần nhất với con trỏ
+  document.addEventListener('paste', (e) => {
+    const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+    const it = items.find((x) => x.kind === 'file' && /^image\//.test(x.type)); if (!it) return;
+    const t = e.target; if (!t || !t.closest || t.closest('[contenteditable="true"]') || !t.closest('details.qedit')) return;
+    let el = t, f = null;
+    while (el && !el.matches('details.qedit')) { f = el.querySelector('.imgfield'); if (f) break; el = el.parentElement; }
+    if (!f && el) f = el.querySelector('.imgfield');
+    if (!f || !f._put) return;
+    const file = it.getAsFile(); if (!file) return; e.preventDefault(); f._put(file);
+  });
 
   /* ---------- Khởi động ---------- */
   (async function boot() {
