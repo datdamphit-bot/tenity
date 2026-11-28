@@ -1,0 +1,9 @@
+{
+  "name": "lop-hoc-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web giao bài tập tiếng Anh - học sinh không cần đăng nhập, quản trị bằng mật khẩu",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}
