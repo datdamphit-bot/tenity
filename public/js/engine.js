@@ -201,6 +201,72 @@
     return impl;
   }
 
+
+  /* ---- Đọc to & chấm phát âm (Web Speech API) ---- */
+  const SRClass = () => global.SpeechRecognition || global.webkitSpeechRecognition;
+  function tokenize(text) {
+    const toks = [], owner = [];
+    String(text || '').split(/\s+/).filter(Boolean).forEach((w, wi) => {
+      w.toLowerCase().replace(/[’‘`´]/g, "'").replace(/[^a-z0-9'\s-]/g, ' ').replace(/-/g, ' ').split(/\s+/).filter(Boolean).forEach((t) => { toks.push(t); owner.push(wi); });
+    });
+    return { toks, owner };
+  }
+  // So khớp theo dãy từ (LCS): trả về % từ đọc đúng và cờ đúng/sai cho từng từ của câu mẫu
+  function speakScore(target, heard) {
+    const A = tokenize(target), B = tokenize(heard).toks, a = A.toks, n = a.length, m = B.length;
+    const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) dp[i][j] = a[i - 1] === B[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+    const tokOk = new Array(n).fill(false); let i = n, j = m;
+    while (i > 0 && j > 0) { if (a[i - 1] === B[j - 1]) { tokOk[i - 1] = true; i--; j--; } else if (dp[i - 1][j] >= dp[i][j - 1]) i--; else j--; }
+    const nWords = String(target || '').split(/\s+/).filter(Boolean).length, wordFlag = new Array(nWords).fill(null);
+    a.forEach((_, k) => { const w = A.owner[k]; wordFlag[w] = (wordFlag[w] === null ? true : wordFlag[w]) && tokOk[k]; });
+    return { pct: n ? Math.round(dp[n][m] * 100 / n) : 0, wordFlag };
+  }
+  function speakImpl(d) {
+    const SR = SRClass(), th = Number(d.threshold) || 70, words = String(d.target || '').split(/\s+/).filter(Boolean);
+    let heard = null, pct = null, flags = null, self = false, locked = false, rec = null, listening = false;
+    const impl = {};
+    const wordsEl = h('div', { class: 'speak-words' }), heardEl = h('div', { class: 'speak-heard' }), msg = h('div', { class: 'hint' });
+    const drawWords = () => { wordsEl.innerHTML = ''; words.forEach((w, i) => wordsEl.append(h('span', { class: 'sw' + (flags ? (flags[i] === true ? ' ok' : flags[i] === false ? ' bad' : '') : ''), text: w }))); };
+    drawWords();
+    const listen = h('button', { type: 'button', class: 'btn sm', onclick: () => speak(String(d.target || '')) }, '🔊 ', ti('span', 'listen'));
+    const micLabel = ti('span', 'speakTap');
+    const mic = h('button', { type: 'button', class: 'btn primary mic', onclick: () => start() }, '🎤 ', micLabel);
+    const setMic = () => { mic.classList.toggle('rec', listening); micLabel.setAttribute('data-i', listening ? 'speakListening' : (heard === null ? 'speakTap' : 'speakAgain')); micLabel.textContent = C.t(micLabel.getAttribute('data-i')); mic.disabled = locked || listening; };
+    function start() {
+      if (locked || listening || !SR) return;
+      msg.textContent = '';
+      try { rec = new SR(); } catch (e) { msg.textContent = C.t('speakError'); return; }
+      rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 3; rec.continuous = false;
+      listening = true; setMic();
+      rec.onresult = (ev) => {
+        let best = null;
+        Array.from(ev.results[0] || []).forEach((alt) => { const sc = speakScore(d.target, alt.transcript); if (!best || sc.pct > best.sc.pct) best = { t: alt.transcript, sc }; });
+        if (!best) return;
+        heard = best.t; pct = best.sc.pct; flags = best.sc.wordFlag; drawWords();
+        heardEl.innerHTML = esc(C.t('heardLabel')) + ': <b>“' + esc(heard) + '”</b> · ' + esc(C.t('speakMatch')) + ' <b>' + pct + '%</b> (' + esc(C.t('speakNeed')) + ' ' + th + '%)';
+        impl.onChange && impl.onChange();
+      };
+      rec.onerror = (e) => { msg.textContent = (e && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) ? C.t('speakDenied') : C.t('speakError'); };
+      rec.onend = () => { listening = false; setMic(); };
+      try { rec.start(); } catch (e) { listening = false; setMic(); }
+    }
+    const controls = SR
+      ? h('div', { class: 'row' }, listen, mic)
+      : h('div', {}, ti('div', 'speakUnsupported', { class: 'hint' }), h('div', { class: 'row', style: { marginTop: '6px' } }, listen, h('button', { type: 'button', class: 'btn alt', onclick: () => { if (locked) return; self = true; heardEl.textContent = '✓ ' + C.t('speakSelf'); impl.onChange && impl.onChange(); } }, '✓ ', ti('span', 'speakSelf'))));
+    Object.assign(impl, {
+      node: h('div', {}, h('div', { class: 'speak-target', html: fmt(d.target) }), d.ipa ? h('div', { class: 'hint', text: d.ipa }) : null, wordsEl, controls, heardEl, msg),
+      answered: () => heard !== null || self,
+      grade: () => ({ ok: self || (pct !== null && pct >= th), empty: heard === null && !self }),
+      userText: () => (self ? '(tự đánh giá – trình duyệt không hỗ trợ nhận dạng giọng nói)' : heard === null ? '' : '“' + heard + '” (' + pct + '%)'),
+      expectedText: () => plain(d.target) + ' (≥' + th + '%)',
+      mark: () => { locked = true; setMic(); },
+      promptText: () => 'Đọc to: ' + plain(d.target),
+    });
+    setMic();
+    return impl;
+  }
+
   /* ---------- Dựng một khối câu hỏi ---------- */
   const numLabel = (nos) => {
     if (nos.length === 1) return String(nos[0]);
@@ -276,6 +342,7 @@
       else if (u.kind === 'match') impl = matchImpl(q);
       else if (u.kind === 'order') impl = orderImpl(q);
       else if (u.kind === 'rewrite') impl = rewriteImpl(q);
+      else if (u.kind === 'speak') impl = speakImpl(q);
       else { card.append(h('div', { class: 'hint', text: 'Loại câu không hỗ trợ: ' + u.kind })); return { el: card, units: [] }; }
       const unit = mkUnit(u, impl);
       card.append(img(q.image));
@@ -283,7 +350,7 @@
       else if (u.kind === 'fill') {
         if (q.prompt) card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) }));
         if (q.bank) card.append(h('div', { class: 'bank' }, ti('b', 'bank'), ...String(q.bank).split(/[,;/]/).map((w) => w.trim()).filter(Boolean).map((w) => h('span', { text: w }))));
-      } else if (u.kind === 'match' || u.kind === 'order') { if (q.prompt) card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) })); }
+      } else if (u.kind === 'match' || u.kind === 'order' || u.kind === 'speak') { if (q.prompt) card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) })); }
       card.append(impl.node); withCheckBtn(unit, card); card.append(unit.explEl);
     }
     return { el: card, units };
@@ -457,5 +524,5 @@
     return { destroy: () => { stopTimer(); stopHl(); }, submit: () => submit(true), get ctrl() { return ctrl; }, get last() { return lastRes; } };
   }
 
-  global.Engine = { enumerate, parseFill, render, play, normRewrite, initHighlighter, wrapRange };
+  global.Engine = { enumerate, parseFill, render, play, normRewrite, initHighlighter, wrapRange, speakScore };
 })(typeof window !== 'undefined' ? window : globalThis);

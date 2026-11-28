@@ -7,7 +7,7 @@
   const LET = 'ABCDEFGH';
   const TYPES = [
     ['mcq', 'Trắc nghiệm', '🔘'], ['pron', 'Phát âm', '🔊'], ['match', 'Nối nghĩa', '🔗'], ['fill', 'Điền từ', '✏️'],
-    ['cloze', 'Đục lỗ', '🕳️'], ['reading', 'Đọc hiểu', '📖'], ['order', 'Sắp xếp câu', '🧩'], ['rewrite', 'Viết lại câu', '🔁'],
+    ['cloze', 'Đục lỗ', '🕳️'], ['reading', 'Đọc hiểu', '📖'], ['order', 'Sắp xếp câu', '🧩'], ['rewrite', 'Viết lại câu', '🔁'], ['speak', 'Đọc & chấm phát âm', '🎤'],
   ];
   const typeName = (t) => (TYPES.find((x) => x[0] === t) || [0, t])[1];
   let site = C.mergeSite(null), cur = null, dirty = false, tab = 'list', asgList = [], rte = null;
@@ -117,6 +117,7 @@
     cloze: () => ({ type: 'cloze', passage: '', blanks: [] }),
     reading: () => ({ type: 'reading', passage: '', items: [{ prompt: '', options: ['', '', '', ''], answer: 0, explain: '', explainEn: '' }] }),
     order: () => ({ type: 'order', prompt: 'Put the words in the correct order.', parts: [], explain: '', explainEn: '' }),
+    speak: () => ({ type: 'speak', prompt: 'Read the sentence aloud.', target: '', ipa: '', threshold: 70, explain: '', explainEn: '' }),
     rewrite: () => ({ type: 'rewrite', prompt: '', cue: '', starter: '', answers: [], explain: '', explainEn: '' }),
   };
 
@@ -169,6 +170,11 @@
       const el = h('textarea', { rows: 2, placeholder: 'She / has lived / in Hanoi / since 2015.' }); el.value = (q.parts || []).join(' / ');
       el.addEventListener('input', () => { q.parts = el.value.split(/\s*\/\s*/).map((s) => s.trim()).filter(Boolean); touch(); showPrev(); }); showPrev();
       box.append(F('Yêu cầu', input(q, 'prompt', { rows: 1 })), imageField(q), F('Câu đúng, ngăn cách các cụm bằng dấu /', h('div', {}, el, prev), 'Học sinh sẽ thấy các cụm bị xáo trộn và phải xếp lại.'), explainFields(q));
+    } else if (q.type === 'speak') {
+      box.append(F('Yêu cầu', input(q, 'prompt', { rows: 1 })), imageField(q),
+        F('Từ / câu học sinh cần đọc to', input(q, 'target', { rows: 2, ph: 'Hello, my name is Lan.' }), 'Có thể là một từ (VD: vegetable) hoặc cả câu. Máy nghe học sinh đọc rồi so từng từ.'),
+        F('Phiên âm gợi ý (tuỳ chọn)', input(q, 'ipa', { ph: '/ˈvedʒtəbl/' })),
+        F('Điểm tối thiểu để tính đúng (%)', input(q, 'threshold', { type: 'number', ph: '70' }), 'Gợi ý: 1 từ → 100, câu ngắn → 70–80. Chấm bằng nhận dạng giọng nói của trình duyệt nên có thể nghe nhầm các từ đồng âm hoặc giọng nặng; đừng đặt quá cao. Chạy tốt nhất trên Chrome/Edge và cần cho phép micro.'), explainFields(q));
     } else if (q.type === 'rewrite') {
       const ans = h('textarea', { rows: 3, placeholder: 'The last time I saw him was two years ago.' }); ans.value = (q.answers || []).join('\n');
       ans.addEventListener('input', () => { q.answers = ans.value.split('\n').map((s) => s.trim()).filter(Boolean); touch(); });
@@ -188,10 +194,11 @@
     else if (q.type === 'cloze') { if (!q.blanks.length) w.push('Chưa có chỗ trống [1], [2]…'); q.blanks.forEach((b, i) => mcqCheck(b, 'Chỗ trống ' + (i + 1))); }
     else if (q.type === 'reading') { if (!String(q.passage || '').trim()) w.push('Thiếu đoạn văn'); q.items.forEach((b, i) => mcqCheck(b, 'Câu con ' + (i + 1))); }
     else if (q.type === 'order') { if ((q.parts || []).length < 2) w.push('Cần ít nhất 2 cụm từ'); }
+    else if (q.type === 'speak') { if (!String(q.target || '').trim()) w.push('Chưa nhập từ/câu cần đọc'); }
     else if (q.type === 'rewrite') { if (!(q.answers || []).length) w.push('Chưa có đáp án'); if (!String(q.prompt || '').trim()) w.push('Thiếu câu gốc'); }
     return w;
   }
-  const qSummary = (q) => plain(q.prompt || q.text || q.passage || (q.parts || []).join(' ') || '').replace(/\{\{|\}\}/g, '').slice(0, 70);
+  const qSummary = (q) => plain(q.target || q.prompt || q.text || q.passage || (q.parts || []).join(' ') || '').replace(/\{\{|\}\}/g, '').slice(0, 70);
 
   /* ---------- Giao diện chung ---------- */
   function modal(content, title) {
