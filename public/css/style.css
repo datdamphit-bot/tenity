@@ -175,6 +175,19 @@ input.fill.bad,select.blank.bad{border-color:var(--bad);background:var(--bads);c
 .mic.rec{animation:pulse 1s infinite;background:var(--bad2);border-color:var(--bad2)}
 @keyframes pulse{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--bad2) 25%,transparent)}}
 
+/* ===== Trọng âm & bài nghe ===== */
+.syl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}
+.syl .dash{font-weight:800;color:var(--muted)}
+.syl-chip{font-size:1.25rem;padding:8px 18px}
+.syl-chip.sel{background:var(--c2s);border-color:var(--c2)}
+.syl-chip.ok{background:var(--oks);border-color:var(--ok);color:var(--ok)}
+.syl-chip.bad{background:var(--bads);border-color:var(--bad);color:var(--bad2)}
+.listen{background:var(--c2s);border:3px solid var(--c2);border-radius:var(--r);padding:12px 14px;margin:6px 0 12px}
+.listen .row{margin-bottom:6px}
+iframe.drive-audio{width:100%;height:200px;border:2px solid var(--line);border-radius:12px;background:#fff;margin-bottom:6px}
+.transcript{background:var(--c3s);border-radius:14px;padding:8px 12px;margin-top:12px}
+.transcript .passage{background:#fff;margin:6px 0 0}
+
 /* ===== Highlight / gạch chân ===== */
 .mk.hl-y{background:linear-gradient(transparent 12%,#ffe066 12%,#ffe066 92%,transparent 92%);border-radius:3px}
 .mk.hl-u{text-decoration:underline wavy var(--c1);text-decoration-thickness:2px;text-underline-offset:4px}
