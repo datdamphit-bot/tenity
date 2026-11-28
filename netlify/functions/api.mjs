@@ -40,7 +40,7 @@ const clip = (s, n) => String(s ?? "").slice(0, n);
 function countUnits(a) {
   let n = 0;
   for (const q of a.questions || []) {
-    if (q.type === "reading") n += (q.items || []).length;
+    if (q.type === "reading" || q.type === "listening") n += (q.items || []).length;
     else if (q.type === "cloze") n += (q.blanks || []).length;
     else n += 1;
   }
@@ -92,7 +92,17 @@ export async function handle(req, S) {
   if (m === "GET" && seg[0] === "img" && seg[1]) {
     const r = await IMG.getWithMetadata(seg[1], { type: "arrayBuffer" });
     if (!r || !r.data) return J({ error: "not_found" }, 404);
-    return new Response(r.data, { headers: { "content-type": (r.metadata && r.metadata.contentType) || "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } });
+    const buf = new Uint8Array(r.data);
+    const ct = (r.metadata && r.metadata.contentType) || "image/jpeg";
+    const base = { "content-type": ct, "cache-control": "public, max-age=31536000, immutable", "accept-ranges": "bytes" };
+    const mm = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || ""); // Safari cần Range để phát âm thanh
+    if (mm && (mm[1] !== "" || mm[2] !== "")) {
+      const start = mm[1] === "" ? Math.max(0, buf.length - Number(mm[2])) : Number(mm[1]);
+      const end = mm[1] === "" || mm[2] === "" ? buf.length - 1 : Math.min(Number(mm[2]), buf.length - 1);
+      if (start > end || start >= buf.length) return new Response(null, { status: 416, headers: { "content-range": `bytes */${buf.length}` } });
+      return new Response(buf.slice(start, end + 1), { status: 206, headers: { ...base, "content-range": `bytes ${start}-${end}/${buf.length}` } });
+    }
+    return new Response(buf, { headers: base });
   }
   if (m === "POST" && path === "/results") {
     const raw = await req.text();
@@ -181,10 +191,11 @@ export async function handle(req, S) {
     }
     if (m === "POST" && sub === "upload") {
       const type = (req.headers.get("content-type") || "").split(";")[0].trim();
-      if (!/^image\/(jpeg|png|webp|gif)$/.test(type)) return J({ error: "bad_type" }, 400);
+      if (!/^(image\/(jpeg|png|webp|gif)|audio\/(mpeg|mp3|mp4|x-m4a|m4a|aac|ogg|wav|x-wav|webm))$/.test(type)) return J({ error: "bad_type" }, 400);
+      const isAudio = type.startsWith("audio/");
       const buf = await req.arrayBuffer();
-      if (buf.byteLength > 4 * 1024 * 1024) return J({ error: "too_large" }, 413);
-      const key = "img" + Date.now().toString(36) + rand();
+      if (buf.byteLength > (isAudio ? 5 * 1024 * 1024 : 4 * 1024 * 1024)) return J({ error: "too_large", message: isAudio ? "File âm thanh quá lớn (tối đa 5MB). Hãy nén mp3 nhỏ hơn hoặc dùng link Drive." : "Ảnh quá lớn." }, 413);
+      const key = (isAudio ? "aud" : "img") + Date.now().toString(36) + rand();
       await IMG.set(key, buf, { metadata: { contentType: type } });
       return J({ url: "/api/img/" + key });
     }
