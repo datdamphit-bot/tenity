@@ -372,6 +372,20 @@
         r.questions.forEach((q) => { q._open = false; cur.questions.push(q); }); aiTxt.value = '';
         aiStatus.textContent = r.errors.length ? 'Đã thêm ' + r.questions.length + ' câu. Bỏ qua: ' + r.errors.join('; ') : ''; touch(); drawQs(); C.toast('Đã thêm ' + r.questions.length + ' câu ✓ – kiểm tra các câu có dấu ⚠'); } }, '➕ Thêm vào bài')));
 
+    // Nhập hàng loạt từ cần đọc (chấm phát âm)
+    const spTxt = h('textarea', { rows: 8, class: 'ctl', placeholder: 'Mỗi dòng một từ hoặc câu. Có thể thêm phiên âm và nghĩa, ngăn bằng dấu |\n\nthrough | /θruː/ | qua, xuyên qua\nthought | /θɔːt/\nI have been learning English for three years.' });
+    const spThr = h('input', { type: 'number', value: '70', min: '30', max: '100', class: 'ctl', style: { width: '80px' } });
+    const spPanel = h('details', { class: 'card', style: { marginTop: '12px' } }, h('summary', { style: { fontWeight: 800, cursor: 'pointer' }, text: '🎤 Nhập hàng loạt từ cho bài “Đọc & chấm phát âm”' }),
+      h('p', { class: 'hint', text: 'Dán danh sách (từ Word, Excel, Quizlet…): mỗi dòng thành 1 câu đọc. Cú pháp mỗi dòng: từ | phiên âm | nghĩa (phiên âm và nghĩa có thể bỏ trống). Nếu chỉ có 1 dòng, các từ ngăn bằng dấu phẩy cũng được tách ra.' }),
+      spTxt, h('div', { class: 'row', style: { marginTop: '8px' } }, h('span', { text: 'Ngưỡng đạt (%):' }), spThr,
+        h('button', { type: 'button', class: 'btn primary', onclick: () => {
+          let lines = spTxt.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+          if (lines.length === 1 && !lines[0].includes('|') && lines[0].includes(',')) lines = lines[0].split(',').map((x) => x.trim()).filter(Boolean);
+          if (!lines.length) { C.toast('Chưa có từ nào'); return; }
+          const th = Math.min(100, Math.max(30, Number(spThr.value) || 70));
+          lines.forEach((ln) => { const [t, ipa, vi] = ln.split('|').map((x) => x.trim()); const q = newQ.speak(); q.target = t; q.ipa = ipa || ''; q.explain = vi || ''; q.threshold = th; q._open = false; cur.questions.push(q); });
+          spTxt.value = ''; touch(); drawQs(); C.toast('Đã thêm ' + lines.length + ' từ/câu ✓'); } }, '➕ Thêm tất cả')));
+
     // Nhập từ Word / ảnh / văn bản (cách cũ)
     const txt = h('textarea', { rows: 8, placeholder: I.FORMAT_HELP, class: 'ctl' });
     const status = h('div', { class: 'hint' });
@@ -441,7 +455,7 @@
       const nb = doc.notes && doc.notes.trim() ? h('details', { class: 'notes', open: true }, h('summary', {}, h('b', { text: '📌 ' + C.tOne('notes', 'vi') })), h('div', { class: 'notes-body', html: C.sanitize(doc.notes) })) : null;
       const p = E.play(host, doc, { preview: true, notesNode: nb, onExit: () => m.close() }); m.onClose(() => p.destroy());
     }
-    view.replaceChildren(saveBar, meta, h('div', { style: { height: '12px' } }), notes, aiPanel, importer, h('h2', { text: '📝 Câu hỏi' }), qbox, addBar);
+    view.replaceChildren(saveBar, meta, h('div', { style: { height: '12px' } }), notes, aiPanel, spPanel, importer, h('h2', { text: '📝 Câu hỏi' }), qbox, addBar);
     drawQs(); showShare();
   }
 
