@@ -33,8 +33,29 @@
     return segs;
   }
   const normRewrite = (s) => norm(s).replace(/\s+([.,!?;:])/g, '$1').replace(/[.!?]+$/, '').trim();
-  function speak(text) {
-    try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.85; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+  // Chọn giọng đọc tự nhiên nhất có trong máy (giọng mặc định hay nuốt âm cuối như /t/, /d/)
+  let voiceCache = null;
+  function bestVoice() {
+    try {
+      const vs = speechSynthesis.getVoices() || []; if (!vs.length) return null; if (voiceCache && vs.includes(voiceCache)) return voiceCache;
+      const us = vs.filter((v) => /^en[-_]US/i.test(v.lang)), pool = us.length ? us : vs.filter((v) => /^en/i.test(v.lang));
+      const pref = [/Google US English/i, /(Aria|Jenny|Guy|Ava|Andrew|Emma|Brian).*(Online|Natural)/i, /Natural|Neural|Premium|Enhanced/i, /Samantha|Siri|Alex|Ava/i];
+      for (const re of pref) { const v = pool.find((x) => re.test(x.name)); if (v) return (voiceCache = v); }
+      return (voiceCache = pool[0] || null);
+    } catch (e) { return null; }
+  }
+  try { if (global.speechSynthesis) speechSynthesis.onvoiceschanged = () => { voiceCache = null; }; } catch (e) {}
+  let curAudio = null;
+  function tts(text) {
+    try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.85; const v = bestVoice(); if (v) { u.voice = v; u.lang = v.lang; } speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+  }
+  // opts.audio: file/ link giọng người thật (ưu tiên); lỗi thì quay về máy đọc
+  function speak(text, opts) {
+    try { if (curAudio) { curAudio.pause(); curAudio = null; } if (global.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
+    if (opts && opts.audio) {
+      try { const a = new Audio(opts.audio); curAudio = a; a.onerror = () => tts(text); const pr = a.play(); if (pr && pr.catch) pr.catch(() => tts(text)); return; } catch (e) {}
+    }
+    tts(text);
   }
   function explainHtml(d) {
     const lang = C.getLang(), vi = d.explain, en = d.explainEn;
@@ -242,7 +263,7 @@
     const wordsEl = h('div', { class: 'speak-words' }), heardEl = h('div', { class: 'speak-heard' }), msg = h('div', { class: 'hint' });
     const drawWords = () => { wordsEl.innerHTML = ''; words.forEach((w, i) => wordsEl.append(h('span', { class: 'sw' + (flags ? (flags[i] === true ? ' ok' : flags[i] === false ? ' bad' : '') : ''), text: w }))); };
     drawWords();
-    const listen = h('button', { type: 'button', class: 'btn sm', onclick: () => speak(String(d.target || '')) }, '🔊 ', ti('span', 'listen'));
+    const listen = h('button', { type: 'button', class: 'btn sm', onclick: () => speak(String(d.ttsText || '').trim() || plain(d.target), { audio: d.audio }) }, '🔊 ', ti('span', 'listen'));
     const micLabel = ti('span', 'speakTap');
     const mic = h('button', { type: 'button', class: 'btn primary mic', onclick: () => start() }, '🎤 ', micLabel);
     const setMic = () => { mic.classList.toggle('rec', listening); micLabel.setAttribute('data-i', listening ? 'speakListening' : (heard === null ? 'speakTap' : 'speakAgain')); micLabel.textContent = C.t(micLabel.getAttribute('data-i')); mic.disabled = locked || listening; };

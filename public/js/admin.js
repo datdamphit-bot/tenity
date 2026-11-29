@@ -49,6 +49,25 @@
     const r = await C.api('/admin/upload', { method: 'POST', admin: true, raw: true, body: file, headers: { 'content-type': type } });
     return r.url;
   }
+  // Lấy giọng người thật (US) từ từ điển miễn phí cho 1 từ; trả về link mp3 hoặc ''
+  async function dictAudio(word) {
+    const w = String(word || '').trim().toLowerCase(); if (!/^[a-z'-]+$/.test(w)) return '';
+    try {
+      const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w)); if (!r.ok) return '';
+      const list = []; (await r.json()).forEach((e) => (e.phonetics || []).forEach((p) => { if (p.audio) list.push(p.audio); }));
+      return list.find((u) => /-us\b|us\.mp3/i.test(u)) || list[0] || '';
+    } catch (e) { return ''; }
+  }
+  function speakAudioField(q) {
+    const player = h('audio', { controls: true, style: { width: '100%', display: q.audio ? 'block' : 'none', marginTop: '6px' }, src: q.audio || '' });
+    const url = input(q, 'audio', { type: 'url', ph: 'Link mp3 giọng người thật (tuỳ chọn)', on: (el) => { player.src = el.value; player.style.display = el.value ? 'block' : 'none'; } });
+    const file = h('input', { type: 'file', accept: 'audio/*', hidden: true });
+    const set = (u) => { q.audio = u; url.value = u; player.src = u; player.style.display = u ? 'block' : 'none'; touch(); };
+    file.addEventListener('change', guard(async () => { const f = file.files[0]; if (!f) return; C.toast('Đang tải…', 6000); set(await uploadAudio(f)); C.toast('Đã tải ✓'); file.value = ''; }));
+    const dict = h('button', { type: 'button', class: 'btn sm alt', onclick: guard(async () => { const u = await dictAudio(q.target); if (u) { set(u); C.toast('Đã lấy giọng người thật ✓'); } else C.toast('Không tìm thấy trong từ điển (chỉ dùng cho từ đơn). Hãy tải file thu âm của bạn.', 4000); }) }, '📖 Lấy giọng người thật từ từ điển');
+    return F('🔊 Giọng đọc mẫu (tuỳ chọn)', h('div', {}, h('div', { class: 'row' }, h('div', { class: 'grow' }, url), dict, h('button', { type: 'button', class: 'btn sm', onclick: () => file.click() }, '⬆ Tải file thu âm'), file), player),
+      'Nút 🔊 của học sinh sẽ phát file này thay cho giọng máy (giọng máy hay nuốt âm cuối như /t/ trong “thought”). Bạn có thể tự thu âm bằng điện thoại rồi tải lên (mp3/m4a, tối đa 5MB).');
+  }
   function audioFields(q) {
     const player = h('audio', { controls: true, style: { width: '100%', display: q.audio ? 'block' : 'none', marginTop: '6px' }, src: q.audio || '' });
     const url = input(q, 'audio', { type: 'url', ph: 'Dán link file mp3, hoặc bấm “Tải file nghe lên”', on: (el) => { player.src = el.value; player.style.display = el.value ? 'block' : 'none'; } });
@@ -230,6 +249,8 @@
       box.append(F('Yêu cầu', input(q, 'prompt', { rows: 1 })), imageField(q),
         F('Từ / câu học sinh cần đọc to', input(q, 'target', { rows: 2, ph: 'Hello, my name is Lan.' }), 'Có thể là một từ (VD: vegetable) hoặc cả câu. Máy nghe học sinh đọc rồi so từng từ.'),
         F('Phiên âm gợi ý (tuỳ chọn)', input(q, 'ipa', { ph: '/ˈvedʒtəbl/' })),
+        speakAudioField(q),
+        F('Cách viết để máy đọc đúng (tuỳ chọn)', input(q, 'ttsText', { ph: 'thought, thought' }), 'Chỉ dùng khi không có file thu âm. Nếu máy nuốt âm cuối, thử lặp từ hoặc thêm dấu câu: “thought, thought” hoặc “thought.” – chữ hiện cho học sinh vẫn giữ nguyên.'),
         F('Các cách máy có thể nghe ra mà vẫn tính ĐÚNG (tuỳ chọn)', input(q, 'accept', { ph: 'threw, true' }), 'Máy hay nghe từ đồng âm thành từ khác (VD: bạn đọc đúng “through” nhưng máy ghi “threw”). Ghi các kết quả đó vào đây, ngăn bằng dấu phẩy.'),
         F('Điểm tối thiểu để tính đúng (%)', input(q, 'threshold', { type: 'number', ph: '70' }), 'Gợi ý: 1 từ → 100, câu ngắn → 70–80. Chấm bằng nhận dạng giọng nói của trình duyệt nên có thể nghe nhầm các từ đồng âm hoặc giọng nặng; đừng đặt quá cao. Chạy tốt nhất trên Chrome/Edge và cần cho phép micro.'), explainFields(q));
     } else if (q.type === 'rewrite') {
@@ -385,7 +406,11 @@
           if (!lines.length) { C.toast('Chưa có từ nào'); return; }
           const th = Math.min(100, Math.max(30, Number(spThr.value) || 70));
           lines.forEach((ln) => { const [t, ipa, vi] = ln.split('|').map((x) => x.trim()); const q = newQ.speak(); q.target = t; q.ipa = ipa || ''; q.explain = vi || ''; q.threshold = th; q._open = false; cur.questions.push(q); });
-          spTxt.value = ''; touch(); drawQs(); C.toast('Đã thêm ' + lines.length + ' từ/câu ✓'); } }, '➕ Thêm tất cả')));
+          spTxt.value = ''; touch(); drawQs(); C.toast('Đã thêm ' + lines.length + ' từ/câu ✓'); } }, '➕ Thêm tất cả'),
+        h('button', { type: 'button', class: 'btn sm alt', onclick: guard(async () => {
+          const todo = cur.questions.filter((q) => q.type === 'speak' && !q.audio && /^[A-Za-z'-]+$/.test(String(q.target || '').trim())); if (!todo.length) { C.toast('Không có từ đơn nào chưa có giọng mẫu'); return; }
+          let ok = 0; for (let i = 0; i < todo.length; i++) { C.toast('Đang lấy giọng mẫu ' + (i + 1) + '/' + todo.length + '…', 3000); const u = await dictAudio(todo[i].target); if (u) { todo[i].audio = u; ok++; } }
+          touch(); drawQs(); C.toast('Đã lấy ' + ok + '/' + todo.length + ' giọng người thật ✓ (từ không có sẽ dùng giọng máy)', 5000); }) }, '📖 Lấy giọng người thật cho các từ đã thêm')));
 
     // Nhập từ Word / ảnh / văn bản (cách cũ)
     const txt = h('textarea', { rows: 8, placeholder: I.FORMAT_HELP, class: 'ctl' });
