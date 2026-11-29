@@ -211,20 +211,33 @@
     });
     return { toks, owner };
   }
+  const NUMW = { 0: 'zero', 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten', 11: 'eleven', 12: 'twelve', 13: 'thirteen', 14: 'fourteen', 15: 'fifteen', 16: 'sixteen', 17: 'seventeen', 18: 'eighteen', 19: 'nineteen', 20: 'twenty' };
+  const canon = (t) => (NUMW[t] || t).replace(/'/g, '');
+  function lev(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 9;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) { const cur = [i]; for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+    return prev[b.length];
+  }
+  // Từ dài (≥6 chữ) cho phép lệch 1 ký tự vì máy hay nghe sai đuôi (-s, -ed); từ ngắn phải đúng hẳn để không lẫn cặp ship/sheep
+  const tokEq = (x, y) => { x = canon(x); y = canon(y); return x === y || (x.length >= 6 && y.length >= 6 && lev(x, y) <= 1); };
   // So khớp theo dãy từ (LCS): trả về % từ đọc đúng và cờ đúng/sai cho từng từ của câu mẫu
-  function speakScore(target, heard) {
+  function speakScore(target, heard, accept) {
+    const ac = tokenize(heard).toks.join(' ');
+    if ((accept || []).some((x) => tokenize(x).toks.join(' ') === ac && ac)) return { pct: 100, wordFlag: new Array(String(target || '').split(/\s+/).filter(Boolean).length).fill(true) };
     const A = tokenize(target), B = tokenize(heard).toks, a = A.toks, n = a.length, m = B.length;
     const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-    for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) dp[i][j] = a[i - 1] === B[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+    for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) dp[i][j] = tokEq(a[i - 1], B[j - 1]) ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
     const tokOk = new Array(n).fill(false); let i = n, j = m;
-    while (i > 0 && j > 0) { if (a[i - 1] === B[j - 1]) { tokOk[i - 1] = true; i--; j--; } else if (dp[i - 1][j] >= dp[i][j - 1]) i--; else j--; }
+    while (i > 0 && j > 0) { if (tokEq(a[i - 1], B[j - 1])) { tokOk[i - 1] = true; i--; j--; } else if (dp[i - 1][j] >= dp[i][j - 1]) i--; else j--; }
     const nWords = String(target || '').split(/\s+/).filter(Boolean).length, wordFlag = new Array(nWords).fill(null);
     a.forEach((_, k) => { const w = A.owner[k]; wordFlag[w] = (wordFlag[w] === null ? true : wordFlag[w]) && tokOk[k]; });
     return { pct: n ? Math.round(dp[n][m] * 100 / n) : 0, wordFlag };
   }
   function speakImpl(d) {
     const SR = SRClass(), th = Number(d.threshold) || 70, words = String(d.target || '').split(/\s+/).filter(Boolean);
-    let heard = null, pct = null, flags = null, self = false, locked = false, rec = null, listening = false;
+    let heard = null, pct = null, flags = null, self = false, locked = false, rec = null, listening = false, tries = 0, reported = false;
+    const accept = String(d.accept || '').split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
     const impl = {};
     const wordsEl = h('div', { class: 'speak-words' }), heardEl = h('div', { class: 'speak-heard' }), msg = h('div', { class: 'hint' });
     const drawWords = () => { wordsEl.innerHTML = ''; words.forEach((w, i) => wordsEl.append(h('span', { class: 'sw' + (flags ? (flags[i] === true ? ' ok' : flags[i] === false ? ' bad' : '') : ''), text: w }))); };
@@ -237,18 +250,25 @@
       if (locked || listening || !SR) return;
       msg.textContent = '';
       try { rec = new SR(); } catch (e) { msg.textContent = C.t('speakError'); return; }
-      rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 3; rec.continuous = false;
-      listening = true; setMic();
-      rec.onresult = (ev) => {
+      rec.lang = 'en-US'; rec.interimResults = true; rec.maxAlternatives = 10; rec.continuous = false;
+      listening = true; setMic(); let got = false, errored = false;
+      const take = (ev, final) => {
         let best = null;
-        Array.from(ev.results[0] || []).forEach((alt) => { const sc = speakScore(d.target, alt.transcript); if (!best || sc.pct > best.sc.pct) best = { t: alt.transcript, sc }; });
-        if (!best) return;
+        for (let r = ev.resultIndex || 0; r < ev.results.length; r++) Array.from(ev.results[r] || []).forEach((alt) => { const sc = speakScore(d.target, alt.transcript, accept); if (!best || sc.pct > best.sc.pct) best = { t: alt.transcript, sc }; });
+        if (!best) return; got = true;
         heard = best.t; pct = best.sc.pct; flags = best.sc.wordFlag; drawWords();
-        heardEl.innerHTML = esc(C.t('heardLabel')) + ': <b>“' + esc(heard) + '”</b> · ' + esc(C.t('speakMatch')) + ' <b>' + pct + '%</b> (' + esc(C.t('speakNeed')) + ' ' + th + '%)';
+        heardEl.innerHTML = esc(C.t('heardLabel')) + ': <b>“' + esc(heard) + '”</b> · ' + esc(C.t('speakMatch')) + ' <b>' + pct + '%</b> (' + esc(C.t('speakNeed')) + ' ' + th + '%)' + (final ? '' : ' …');
         impl.onChange && impl.onChange();
       };
-      rec.onerror = (e) => { msg.textContent = (e && (e.error === 'not-allowed' || e.error === 'service-not-allowed')) ? C.t('speakDenied') : C.t('speakError'); };
-      rec.onend = () => { listening = false; setMic(); };
+      rec.onresult = (ev) => { const last = ev.results[ev.results.length - 1]; take(ev, last && last.isFinal); };
+      rec.onerror = (e) => {
+        errored = true; const er = e && e.error;
+        msg.textContent = (er === 'not-allowed' || er === 'service-not-allowed') ? C.t('speakDenied') : er === 'no-speech' ? C.t('speakNoSpeech') : er === 'audio-capture' ? C.t('speakNoMic') : er === 'network' ? C.t('speakNetwork') : er === 'aborted' ? '' : C.t('speakError');
+      };
+      rec.onend = () => {
+        listening = false; if (got) tries++; else if (!errored) msg.textContent = C.t('speakNoSpeech'); setMic();
+        if (got && pct < th && tries >= 2 && !locked && !reported) { msg.replaceChildren(h('span', { text: C.t('speakWrong') + ' ' }), h('button', { type: 'button', class: 'btn sm alt', onclick: () => { reported = true; self = true; msg.textContent = '✓ ' + C.t('speakReported'); impl.onChange && impl.onChange(); } }, C.t('speakReport'))); }
+      };
       try { rec.start(); } catch (e) { listening = false; setMic(); }
     }
     const controls = SR
@@ -258,7 +278,7 @@
       node: h('div', {}, h('div', { class: 'speak-target', html: fmt(d.target) }), d.ipa ? h('div', { class: 'hint', text: d.ipa }) : null, wordsEl, controls, heardEl, msg),
       answered: () => heard !== null || self,
       grade: () => ({ ok: self || (pct !== null && pct >= th), empty: heard === null && !self }),
-      userText: () => (self ? '(tự đánh giá – trình duyệt không hỗ trợ nhận dạng giọng nói)' : heard === null ? '' : '“' + heard + '” (' + pct + '%)'),
+      userText: () => (self ? (heard === null ? '(tự đánh giá – trình duyệt không hỗ trợ nhận dạng giọng nói)' : '(em báo máy nhận sai; máy nghe: “' + heard + '” ' + pct + '%)') : heard === null ? '' : '“' + heard + '” (' + pct + '%)'),
       expectedText: () => plain(d.target) + ' (≥' + th + '%)',
       mark: () => { locked = true; setMic(); },
       promptText: () => 'Đọc to: ' + plain(d.target),

@@ -230,6 +230,7 @@
       box.append(F('Yêu cầu', input(q, 'prompt', { rows: 1 })), imageField(q),
         F('Từ / câu học sinh cần đọc to', input(q, 'target', { rows: 2, ph: 'Hello, my name is Lan.' }), 'Có thể là một từ (VD: vegetable) hoặc cả câu. Máy nghe học sinh đọc rồi so từng từ.'),
         F('Phiên âm gợi ý (tuỳ chọn)', input(q, 'ipa', { ph: '/ˈvedʒtəbl/' })),
+        F('Các cách máy có thể nghe ra mà vẫn tính ĐÚNG (tuỳ chọn)', input(q, 'accept', { ph: 'threw, true' }), 'Máy hay nghe từ đồng âm thành từ khác (VD: bạn đọc đúng “through” nhưng máy ghi “threw”). Ghi các kết quả đó vào đây, ngăn bằng dấu phẩy.'),
         F('Điểm tối thiểu để tính đúng (%)', input(q, 'threshold', { type: 'number', ph: '70' }), 'Gợi ý: 1 từ → 100, câu ngắn → 70–80. Chấm bằng nhận dạng giọng nói của trình duyệt nên có thể nghe nhầm các từ đồng âm hoặc giọng nặng; đừng đặt quá cao. Chạy tốt nhất trên Chrome/Edge và cần cho phép micro.'), explainFields(q));
     } else if (q.type === 'rewrite') {
       const ans = h('textarea', { rows: 3, placeholder: 'The last time I saw him was two years ago.' }); ans.value = (q.answers || []).join('\n');
