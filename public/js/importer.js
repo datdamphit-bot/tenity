@@ -131,6 +131,7 @@
     '- listening: bài nghe (đặt lời bài nghe vào "script" nếu đề có, không có thì để ""), kèm các câu hỏi trắc nghiệm',
     '- order: sắp xếp các từ/cụm thành câu hoàn chỉnh',
     '- rewrite: viết lại câu với từ gợi ý',
+    '- compose: cho sẵn các từ/cụm rời, học sinh viết thành câu hoàn chỉnh (được thêm từ, chia động từ)',
     '',
     'ĐỊNH DẠNG (mỗi dạng một ví dụ, bỏ các trường không cần):',
     '```json',
@@ -145,6 +146,7 @@
     '  { "type": "reading", "passage": "Đoạn văn…", "items": [ { "prompt": "Câu hỏi?", "options": ["…", "…", "…", "…"], "answer": "C", "explain": "...", "explainEn": "..." } ], "note": "" },',
     '  { "type": "listening", "script": "Lời bài nghe (hoặc rỗng)", "maxPlays": 2, "items": [ { "prompt": "Câu hỏi?", "options": ["…", "…", "…", "…"], "answer": "A", "explain": "...", "explainEn": "..." } ], "note": "" },',
     '  { "type": "order", "prompt": "Put the words in the correct order.", "parts": ["She", "has lived", "in Hanoi", "since 2015."], "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "compose", "prompt": "Write complete sentences using the words given.", "words": ["she", "go", "school", "every day"], "answers": ["She goes to school every day."], "explain": "...", "explainEn": "...", "note": "" },',
     '  { "type": "rewrite", "prompt": "I haven\'t seen him for two years.", "cue": "last", "starter": "", "answers": ["The last time I saw him was two years ago."], "explain": "...", "explainEn": "...", "note": "" }',
     '] }',
     '```',
@@ -183,7 +185,7 @@
     const o = { prompt: str(d.prompt), options, answer: idx == null ? 0 : idx, explain: str(d.explain), explainEn: str(d.explainEn) };
     if (idx == null) o._missing = true; return o;
   }
-  const TYPE_ALIAS = { mcq: 'mcq', multiplechoice: 'mcq', pron: 'pron', pronunciation: 'pron', stress: 'stress', match: 'match', matching: 'match', fill: 'fill', cloze: 'cloze', reading: 'reading', listening: 'listening', order: 'order', rewrite: 'rewrite', speak: 'speak' };
+  const TYPE_ALIAS = { mcq: 'mcq', multiplechoice: 'mcq', pron: 'pron', pronunciation: 'pron', stress: 'stress', match: 'match', matching: 'match', fill: 'fill', cloze: 'cloze', reading: 'reading', listening: 'listening', order: 'order', rewrite: 'rewrite', compose: 'compose', buildsentence: 'compose', speak: 'speak' };
   function normQuestion(raw) {
     if (!raw || typeof raw !== 'object') throw new Error('mục không phải đối tượng');
     const type = TYPE_ALIAS[String(raw.type || '').toLowerCase().replace(/[^a-z]/g, '')];
@@ -223,6 +225,11 @@
     if (type === 'order') {
       let parts = Array.isArray(raw.parts) ? raw.parts.map(str) : str(raw.sentence || raw.parts).split(/\s*\/\s*/);
       return Object.assign(base, ex, { prompt: str(raw.prompt) || 'Put the words in the correct order.', parts: parts.map((x) => x.trim()).filter(Boolean) });
+    }
+    if (type === 'compose') {
+      const a = raw.answers != null ? raw.answers : raw.answer; const answers = (Array.isArray(a) ? a : (a ? [a] : [])).map(str).filter(Boolean);
+      const words = (Array.isArray(raw.words) ? raw.words : str(raw.words).split('/')).map((x) => str(x).trim()).filter(Boolean);
+      const q = Object.assign(base, ex, { prompt: str(raw.prompt) || 'Write a complete sentence using the words below.', words, answers, starter: str(raw.starter) }); if (!answers.length) q._missing = true; return q;
     }
     if (type === 'rewrite') {
       const a = raw.answers != null ? raw.answers : raw.answer; const answers = (Array.isArray(a) ? a : (a ? [a] : [])).map(str).filter(Boolean);

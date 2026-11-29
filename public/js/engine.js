@@ -196,6 +196,19 @@
     return impl;
   }
 
+  // Từ những từ cho sẵn → viết thành câu hoàn chỉnh (được thêm/bớt/biến đổi từ)
+  function composeImpl(d) {
+    const words = (Array.isArray(d.words) ? d.words : String(d.words || '').split('/')).map((x) => String(x).trim()).filter(Boolean);
+    const inner = rewriteImpl({ answers: d.answers, starter: d.starter, prompt: '' });
+    const impl = Object.assign({}, inner);
+    impl.node = h('div', {},
+      h('div', { class: 'qprompt', html: fmt(d.prompt || '') }),
+      ti('div', 'composeHint', { class: 'hint' }),
+      h('div', { class: 'chips', style: { margin: '6px 0 10px' } }, ...words.map((w) => h('span', { class: 'chip', style: { cursor: 'default' }, html: fmt(w) }))),
+      inner.node.querySelector('.rewrite-in'));
+    impl.promptText = () => (plain(d.prompt || '') + ' [' + words.join(' / ') + ']').trim();
+    return impl;
+  }
   function rewriteImpl(d) {
     const ta = h('textarea', { rows: 2, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
     const impl = {};
@@ -456,6 +469,7 @@
       else if (u.kind === 'match') impl = matchImpl(q);
       else if (u.kind === 'order') impl = orderImpl(q);
       else if (u.kind === 'rewrite') impl = rewriteImpl(q);
+      else if (u.kind === 'compose') impl = composeImpl(q);
       else if (u.kind === 'speak') impl = speakImpl(q);
       else { card.append(h('div', { class: 'hint', text: 'Loại câu không hỗ trợ: ' + u.kind })); return { el: card, units: [] }; }
       const unit = mkUnit(u, impl);

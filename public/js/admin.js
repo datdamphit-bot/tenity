@@ -7,7 +7,7 @@
   const LET = 'ABCDEFGH';
   const TYPES = [
     ['mcq', 'Trắc nghiệm', '🔘'], ['pron', 'Phát âm', '🔊'], ['match', 'Nối nghĩa', '🔗'], ['fill', 'Điền từ', '✏️'],
-    ['cloze', 'Đục lỗ', '🕳️'], ['reading', 'Đọc hiểu', '📖'], ['order', 'Sắp xếp câu', '🧩'], ['rewrite', 'Viết lại câu', '🔁'], ['stress', 'Trọng âm', '🎯'], ['listening', 'Bài nghe', '🎧'], ['speak', 'Đọc & chấm phát âm', '🎤'],
+    ['cloze', 'Đục lỗ', '🕳️'], ['reading', 'Đọc hiểu', '📖'], ['order', 'Sắp xếp câu', '🧩'], ['rewrite', 'Viết lại câu', '🔁'], ['compose', 'Viết câu từ từ gợi ý', '✍️'], ['stress', 'Trọng âm', '🎯'], ['listening', 'Bài nghe', '🎧'], ['speak', 'Đọc & chấm phát âm', '🎤'],
   ];
   const typeName = (t) => (TYPES.find((x) => x[0] === t) || [0, t])[1];
   let site = C.mergeSite(null), cur = null, dirty = false, tab = 'list', asgList = [], rte = null;
@@ -167,6 +167,7 @@
     stress: () => ({ type: 'stress', mode: 'diff', prompt: 'Choose the word that has a different stress pattern from the others.', options: ['', '', '', ''], answer: 0, word: '', syllables: [], explain: '', explainEn: '' }),
     listening: () => ({ type: 'listening', audio: '', drive: '', script: '', maxPlays: 0, items: [{ prompt: '', options: ['', '', '', ''], answer: 0, explain: '', explainEn: '' }] }),
     speak: () => ({ type: 'speak', prompt: 'Read the sentence aloud.', target: '', ipa: '', threshold: 70, explain: '', explainEn: '' }),
+    compose: () => ({ type: 'compose', prompt: 'Write a complete sentence using the words below.', words: [], answers: [], starter: '', explain: '', explainEn: '' }),
     rewrite: () => ({ type: 'rewrite', prompt: '', cue: '', starter: '', answers: [], explain: '', explainEn: '' }),
   };
 
@@ -253,6 +254,13 @@
         F('Cách viết để máy đọc đúng (tuỳ chọn)', input(q, 'ttsText', { ph: 'thought, thought' }), 'Chỉ dùng khi không có file thu âm. Nếu máy nuốt âm cuối, thử lặp từ hoặc thêm dấu câu: “thought, thought” hoặc “thought.” – chữ hiện cho học sinh vẫn giữ nguyên.'),
         F('Các cách máy có thể nghe ra mà vẫn tính ĐÚNG (tuỳ chọn)', input(q, 'accept', { ph: 'threw, true' }), 'Máy hay nghe từ đồng âm thành từ khác (VD: bạn đọc đúng “through” nhưng máy ghi “threw”). Ghi các kết quả đó vào đây, ngăn bằng dấu phẩy.'),
         F('Điểm tối thiểu để tính đúng (%)', input(q, 'threshold', { type: 'number', ph: '70' }), 'Gợi ý: 1 từ → 100, câu ngắn → 70–80. Chấm bằng nhận dạng giọng nói của trình duyệt nên có thể nghe nhầm các từ đồng âm hoặc giọng nặng; đừng đặt quá cao. Chạy tốt nhất trên Chrome/Edge và cần cho phép micro.'), explainFields(q));
+    } else if (q.type === 'compose') {
+      const ans = h('textarea', { rows: 3, placeholder: 'She goes to school every day.' }); ans.value = (q.answers || []).join('\n');
+      ans.addEventListener('input', () => { q.answers = ans.value.split('\n').map((s) => s.trim()).filter(Boolean); touch(); });
+      const w = h('input', { class: 'ctl', placeholder: 'she / go / school / every day' }); w.value = (q.words || []).join(' / ');
+      w.addEventListener('input', () => { q.words = w.value.split('/').map((s) => s.trim()).filter(Boolean); touch(); });
+      box.append(F('Yêu cầu', input(q, 'prompt', { rows: 1 })), imageField(q), F('Các từ/cụm cho sẵn (ngăn cách bằng dấu /)', w, 'Học sinh thấy các từ này theo đúng thứ tự bạn gõ và phải viết thành câu hoàn chỉnh.'),
+        F('Các đáp án chấp nhận (mỗi dòng một đáp án)', ans, 'Bỏ qua khác biệt hoa/thường, khoảng trắng và dấu chấm cuối câu. Hãy liệt kê mọi cách viết đúng (VD: dạng rút gọn, đổi vị trí trạng từ).'), explainFields(q));
     } else if (q.type === 'rewrite') {
       const ans = h('textarea', { rows: 3, placeholder: 'The last time I saw him was two years ago.' }); ans.value = (q.answers || []).join('\n');
       ans.addEventListener('input', () => { q.answers = ans.value.split('\n').map((s) => s.trim()).filter(Boolean); touch(); });
@@ -276,6 +284,7 @@
     else if (q.type === 'stress') { if (q.mode === 'syllable') { if (!String(q.word || '').trim()) w.push('Thiếu từ cần xét'); if ((q.syllables || []).length < 2) w.push('Cần tách ít nhất 2 âm tiết'); } else mcqCheck(q, ''); }
     else if (q.type === 'listening') { if (!q.audio && !q.drive && !String(q.script || '').trim()) w.push('Chưa có file nghe, link Drive hay script'); if (!(q.items || []).length) w.push('Chưa có câu hỏi con'); (q.items || []).forEach((b, i) => mcqCheck(b, 'Câu con ' + (i + 1))); }
     else if (q.type === 'speak') { if (!String(q.target || '').trim()) w.push('Chưa nhập từ/câu cần đọc'); }
+    else if (q.type === 'compose') { if (!(q.answers || []).length) w.push('Chưa có đáp án'); if ((q.words || []).length < 2) w.push('Cần ít nhất 2 từ/cụm cho sẵn'); }
     else if (q.type === 'rewrite') { if (!(q.answers || []).length) w.push('Chưa có đáp án'); if (!String(q.prompt || '').trim()) w.push('Thiếu câu gốc'); }
     return w;
   }
