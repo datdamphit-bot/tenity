@@ -153,6 +153,20 @@
     '',
   ].join('\n');
 
+  // Prompt tạo CẢ ĐỀ: thêm tên đề, ghi chú và tiêu đề từng phần
+  const AI_PROMPT_EXAM = AI_PROMPT
+    .replace('Hãy chuyển TẤT CẢ câu hỏi thành MỘT khối JSON', 'Hãy tạo thành MỘT ĐỀ HOÀN CHỈNH (gồm tên đề, các phần và tất cả câu hỏi) dưới dạng MỘT khối JSON')
+    .replace("'7. Giữ nguyên", "'7. Giữ nguyên")
+    .replace('ĐỊNH DẠNG (mỗi dạng một ví dụ, bỏ các trường không cần):', [
+      'THÔNG TIN CẢ ĐỀ (đặt ở ngoài cùng, cùng cấp với "questions"):',
+      '- "title": tên đề bằng tiếng Việt lấy theo đề gốc (VD "Đề kiểm tra Unit 4 – Lớp 9"); "titleEn": tên tiếng Anh (có thể để "").',
+      '- "notes": phần lý thuyết/hướng dẫn nên đọc trước khi làm (nếu đề có; không có thì "").',
+      '- Mỗi câu ĐẦU TIÊN của một phần có thêm "section": tên phần, VD "Part I – Pronunciation" hoặc "II. Chọn đáp án đúng". Các câu còn lại của phần đó không cần "section".',
+      '- Giữ NGUYÊN THỨ TỰ các phần và câu như đề gốc. Phần đọc hiểu/bài nghe/đục lỗ dùng đúng type reading/listening/cloze (các câu nhỏ nằm trong "items" hoặc "blanks").',
+      '',
+      'ĐỊNH DẠNG (mỗi dạng một ví dụ, bỏ các trường không cần):']
+.join('\n'))
+    .replace('{ "questions": [', '{ "title": "...", "titleEn": "...", "notes": "...", "questions": [');
   const str = (v) => (v == null ? '' : String(v));
   const cleanOpt = (o) => str(o).replace(/^\s*[A-H][.)]\s+/, '').trim();
   // đáp án: chữ cái A–H (ưu tiên) hoặc số thứ tự bắt đầu từ 1
@@ -176,6 +190,7 @@
     if (!type) throw new Error('không nhận ra type "' + raw.type + '"');
     const base = { id: uid(), type, _review: true };
     if (raw.note && String(raw.note).trim()) base._note = String(raw.note).trim();
+    if (raw.section && String(raw.section).trim()) base.section = String(raw.section).trim();
     const ex = { explain: str(raw.explain), explainEn: str(raw.explainEn) };
     if (type === 'mcq' || type === 'pron') return Object.assign(base, normMcq(raw), { type });
     if (type === 'stress') {
@@ -231,7 +246,8 @@
     const arr = Array.isArray(data) ? data : (data.questions || data.items || []);
     const questions = [], errors = [];
     arr.forEach((r, i) => { try { questions.push(normQuestion(r)); } catch (e) { errors.push('Mục ' + (i + 1) + ': ' + e.message); } });
-    return { questions, errors };
+    const meta = Array.isArray(data) ? {} : { title: str(data.title).trim(), titleEn: str(data.titleEn).trim(), notes: str(data.notes).trim() };
+    return { questions, errors, meta };
   }
 
   const FORMAT_HELP = [
@@ -248,6 +264,6 @@
     '1.B 2.A 3.C',
   ].join('\n');
 
-  global.Importer = { AI_PROMPT, parseJson, normQuestion, parseText, htmlToMarked, docxToText, imageToText, FORMAT_HELP, parseKeyLine, splitInlineOptions };
+  global.Importer = { AI_PROMPT, AI_PROMPT_EXAM, parseJson, normQuestion, parseText, htmlToMarked, docxToText, imageToText, FORMAT_HELP, parseKeyLine, splitInlineOptions };
   if (typeof module !== 'undefined') module.exports = global.Importer;
 })(typeof window !== 'undefined' ? window : globalThis);

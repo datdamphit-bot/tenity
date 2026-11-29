@@ -327,6 +327,33 @@
     const lvl = (id) => { const l = site.levels.find((x) => x.id === id); return l ? (l.emoji || '') + ' ' + l.vi : id || '—'; };
     const filter = h('select', {}, h('option', { value: '', text: 'Tất cả lớp / trình độ' }), ...site.levels.map((l) => h('option', { value: l.id, text: (l.emoji || '') + ' ' + l.vi })));
     const body = h('div', {});
+    // Gộp nhiều bài thành 1 đề
+    const picked = []; // id theo thứ tự chọn
+    const mTitle = h('input', { class: 'ctl', placeholder: 'Tên đề hoàn chỉnh, VD: Đề kiểm tra Unit 4' });
+    const mList = h('div', {});
+    const mChosen = h('div', {});
+    const mergePanel = h('div', { class: 'card', style: { display: 'none', marginBottom: '12px' } }, h('h3', { text: '🧩 Gộp nhiều bài thành 1 đề hoàn chỉnh' }),
+      h('p', { class: 'hint', text: 'Tick các bài cần gộp (theo thứ tự tick), chỉnh thứ tự ở khung “Thứ tự trong đề”. Mỗi bài trở thành 1 phần có tiêu đề riêng; số câu đánh liên tục. Đề mới là BẢN SAO – sửa bài gốc sau này sẽ không đổi đề đã gộp. Đề được tạo ở trạng thái chưa đăng để bạn xem lại.' }),
+      F('Tên đề', mTitle), h('div', { class: 'two' }, h('div', {}, h('b', { text: 'Chọn bài' }), mList), h('div', {}, h('b', { text: 'Thứ tự trong đề' }), mChosen)),
+      h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { type: 'button', class: 'btn primary', onclick: guard(async () => {
+        if (picked.length < 2) { C.toast('Chọn ít nhất 2 bài để gộp'); return; }
+        const docs = []; for (const id of picked) docs.push(await C.api('/admin/assignments/' + id, { admin: true }));
+        const qs = [], notes = []; let mins = 0;
+        docs.forEach((d) => {
+          (d.questions || []).forEach((q, i) => { const c = JSON.parse(JSON.stringify(q)); c.id = 'q' + rid() + rid(); if (i === 0 && !c.section) c.section = d.title; qs.push(c); });
+          if (d.notes && d.notes.trim()) notes.push('<h3>' + esc(d.title) + '</h3>' + d.notes);
+          mins += (d.settings && Number(d.settings.timeLimitMin)) || 0;
+        });
+        cur = Object.assign(blankAssignment(), { title: mTitle.value.trim() || ('Đề tổng hợp – ' + docs.map((d) => d.title).join(' + ')).slice(0, 120), level: docs[0].level || '', notes: notes.join('<hr>'), questions: qs });
+        cur.settings = Object.assign({}, docs[0].settings || {}, { timeLimitMin: mins }); dirty = true; window.__go('edit'); C.toast('Đã gộp ' + qs.length + ' mục từ ' + docs.length + ' bài ✓ – xem lại rồi bấm Lưu', 5000); }) }, '🧩 Tạo đề gộp'), h('button', { type: 'button', class: 'btn ghost', onclick: () => { mergePanel.style.display = 'none'; } }, 'Đóng')));
+    const drawMerge = () => {
+      const t = (id) => (asgList.find((a) => a.id === id) || {}).title || id;
+      mList.replaceChildren(...asgList.map((a) => { const c = h('input', { type: 'checkbox', checked: picked.includes(a.id) }); c.addEventListener('change', () => { const k = picked.indexOf(a.id); if (c.checked && k < 0) picked.push(a.id); else if (!c.checked && k >= 0) picked.splice(k, 1); drawMerge(); }); return h('label', { class: 'mergeitem' }, c, h('span', { class: 'grow', text: a.title }), h('span', { class: 'hint', text: a.qCount + ' câu' })); }));
+      mChosen.replaceChildren(...(picked.length ? picked.map((id, i) => h('div', { class: 'mergeitem' }, h('b', { text: 'Phần ' + (i + 1) }), h('span', { class: 'grow', text: t(id) }),
+        h('button', { type: 'button', class: 'btn sm', onclick: () => { if (i > 0) { [picked[i - 1], picked[i]] = [picked[i], picked[i - 1]]; drawMerge(); } } }, '▲'),
+        h('button', { type: 'button', class: 'btn sm', onclick: () => { if (i < picked.length - 1) { [picked[i + 1], picked[i]] = [picked[i], picked[i + 1]]; drawMerge(); } } }, '▼'))) : [h('div', { class: 'hint', text: 'Chưa chọn bài nào.' })]));
+    };
+    drawMerge();
     const draw = () => {
       const items = asgList.filter((a) => !filter.value || a.level === filter.value);
       if (!items.length) { body.replaceChildren(h('div', { class: 'card center' }, h('div', { style: { fontSize: '2.5rem' }, text: '🌱' }), h('p', { text: 'Chưa có bài tập nào. Bấm “Bài mới” hoặc thử “Tạo bài mẫu”.' }))); return; }
@@ -343,11 +370,30 @@
           h('button', { class: 'btn sm danger', type: 'button', onclick: guard(async () => { if (!confirm('Xóa bài “' + a.title + '”? (Kết quả học sinh đã nộp vẫn được giữ)')) return; await C.api('/admin/assignments/' + a.id, { method: 'DELETE', admin: true }); asgList = asgList.filter((x) => x.id !== a.id); draw(); }) }, '🗑')))));
       body.replaceChildren(h('div', { class: 'tablewrap' }, h('table', { class: 't' }, h('thead', {}, h('tr', {}, ...['Bài tập', 'Lớp', 'Số câu', 'Trạng thái', 'Cập nhật', ''].map((x) => h('th', { text: x })))), h('tbody', {}, ...rows))));
     };
+    // Tạo cả đề bằng AI từ ảnh / Word / văn bản
+    const exTxt = h('textarea', { rows: 6, class: 'ctl', placeholder: 'Dán toàn bộ câu trả lời của AI (khối JSON) vào đây…' });
+    const exSt = h('div', { class: 'hint' });
+    const exLevel = h('select', {}, ...site.levels.map((l) => h('option', { value: l.id, text: (l.emoji || '') + ' ' + l.vi })));
+    const examPanel = h('div', { class: 'card', style: { display: 'none', marginBottom: '12px' } }, h('h3', { text: '🤖 Tạo cả đề từ ảnh / file Word bằng AI' }),
+      h('ol', { class: 'hint', style: { paddingLeft: '18px' } },
+        h('li', { text: 'Bấm “Chép prompt tạo đề”.' }),
+        h('li', { text: 'Mở ChatGPT / Claude / Gemini, dán prompt, rồi đính kèm ảnh chụp đề hoặc file Word (hoặc dán chữ) ngay bên dưới.' }),
+        h('li', { text: 'Chép toàn bộ câu trả lời của AI, dán vào ô dưới, chọn lớp rồi bấm “Tạo đề”.' }),
+        h('li', { text: 'Đề mở ra ở trạng thái CHƯA đăng, với tên đề, các phần, đáp án và lời giải thích do AI soạn. Bạn kiểm tra các câu có ⚠ rồi bật đăng.' })),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn alt', onclick: async () => { try { await navigator.clipboard.writeText(I.AI_PROMPT_EXAM); C.toast('Đã chép prompt tạo đề ✓'); } catch (e) { exTxt.value = I.AI_PROMPT_EXAM; exTxt.select(); C.toast('Prompt đã hiện trong ô, hãy chép thủ công'); } } }, '📋 Chép prompt tạo đề'), h('span', { text: 'Lớp:' }), exLevel), exTxt, exSt,
+      h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { type: 'button', class: 'btn primary', onclick: () => {
+        let r; try { r = I.parseJson(exTxt.value); } catch (e) { exSt.textContent = '⚠ ' + e.message; return; }
+        if (!r.questions.length) { exSt.textContent = '⚠ Không có câu hỏi nào. ' + r.errors.join(' '); return; }
+        const m = r.meta || {};
+        cur = Object.assign(blankAssignment(), { title: m.title || 'Đề mới từ AI', titleEn: m.titleEn || '', level: exLevel.value, notes: m.notes ? m.notes.split(/\n{2,}|\n/).map((x) => '<p>' + esc(x) + '</p>').join('') : '', questions: r.questions.map((q) => Object.assign(q, { _open: false })) });
+        dirty = true; window.__go('edit'); C.toast('Đã tạo đề ' + r.questions.length + ' mục ✓ – kiểm tra các câu có dấu ⚠' + (r.errors.length ? ' (bỏ qua ' + r.errors.length + ' mục lỗi)' : ''), 5000); } }, '✨ Tạo đề')));
     filter.addEventListener('change', draw);
     view.replaceChildren(h('div', { class: 'row', style: { marginBottom: '10px' } },
       h('button', { class: 'btn primary', type: 'button', onclick: () => { cur = blankAssignment(); dirty = false; window.__go('edit'); } }, '➕ Bài mới'),
       h('button', { class: 'btn alt', type: 'button', onclick: () => { cur = window.makeSample(); cur._new = true; dirty = true; window.__go('edit'); } }, '✨ Tạo bài mẫu (đủ 8 dạng)'),
-      h('span', { style: { flex: 1 } }), h('div', { style: { minWidth: '220px' } }, filter)), body);
+      h('button', { class: 'btn alt', type: 'button', onclick: () => mergePanel.style.display = mergePanel.style.display === 'none' ? 'block' : 'none' }, '🧩 Gộp thành đề hoàn chỉnh'),
+      h('button', { class: 'btn alt', type: 'button', onclick: () => examPanel.style.display = examPanel.style.display === 'none' ? 'block' : 'none' }, '🤖 Tạo cả đề từ ảnh / Word'),
+      h('span', { style: { flex: 1 } }), h('div', { style: { minWidth: '220px' } }, filter)), mergePanel, examPanel, body);
     draw();
   }
   const blankAssignment = () => ({ _new: true, title: '', titleEn: '', level: (site.levels[0] || {}).id || '', published: false, order: 0, settings: { instant: false, shuffleOptions: false, timeLimitMin: 0 }, notes: '', questions: [] });
@@ -447,6 +493,7 @@
             sbtn('▲', 'Lên', move(-1)), sbtn('▼', 'Xuống', move(1)),
             sbtn('🗐', 'Nhân bản', (e) => { e.preventDefault(); e.stopPropagation(); const c = JSON.parse(JSON.stringify(q)); c.id = 'q' + rid() + rid(); c._open = true; cur.questions.splice(i + 1, 0, c); touch(); drawQs(); }),
             sbtn('🗑', 'Xóa', (e) => { e.preventDefault(); e.stopPropagation(); if (!confirm('Xóa câu #' + (i + 1) + '?')) return; cur.questions.splice(i, 1); touch(); drawQs(); }, 'danger'))),
+          h('div', { class: 'hint', style: { marginBottom: '4px' } }, F('📑 Tên phần (tuỳ chọn) – hiện thành tiêu đề phần ngay trước câu này', input(q, 'section', { ph: 'VD: Part I – Pronunciation' }))),
           editorFor(q),
           q._review ? h('div', { style: { marginTop: '8px' } }, h('button', { type: 'button', class: 'btn sm alt', onclick: () => { delete q._review; delete q._missing; touch(); drawQs(); } }, '✓ Đã kiểm tra câu này')) : null);
         det.addEventListener('toggle', () => { q._open = det.open; });

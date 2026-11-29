@@ -386,6 +386,7 @@
     const shown = block.units.filter((u) => !only || only.has(u.id));
     const card = h('section', { class: 'qcard', 'data-type': block.type });
     const units = []; let transcriptEl = null;
+    if (q.section && String(q.section).trim()) card.append(h('div', { class: 'sec-title', text: q.section }));
     card.append(h('div', { class: 'qhead' },
       h('span', { class: 'qno', text: C.t('question') + ' ' + numLabel(shown.map((u) => u.no)) }),
       ti('span', 'type_' + block.type, { class: 'qtype' })));
