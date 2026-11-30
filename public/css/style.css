@@ -254,3 +254,15 @@ pre.code{background:#2b2a4c;color:#fff;padding:12px;border-radius:12px;overflow:
   .wrap{padding:10px}
   .card{padding:14px}
 }
+
+.sec-title{margin:-4px -4px 12px;padding:10px 14px;border-radius:12px;font-weight:900;font-size:1.05rem;color:#fff;background:linear-gradient(90deg,var(--c1),var(--c2))}
+.mergeitem{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:10px;border:1px solid var(--line,#e6e6f0);margin:4px 0}
+.mergeitem .grow{flex:1}
+
+/* sửa lỗi sai */
+.fix-und u{text-decoration-thickness:2px;text-underline-offset:3px;font-weight:700}
+.fix-und sup{font-weight:800;color:var(--c1,#e85d9a);margin-left:1px}
+.fix-in{display:inline-flex;align-items:center;gap:4px;margin:0 4px;vertical-align:baseline}
+input.fixin{min-width:130px;padding:3px 8px;border:2px dashed color-mix(in srgb,var(--c1,#e85d9a) 55%,white);border-radius:10px;font:inherit;background:#fff}
+input.fixin.ok{border-style:solid;border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,white)}
+input.fixin.bad{border-style:solid;border-color:var(--bad2);background:color-mix(in srgb,var(--bad2) 12%,white)}
