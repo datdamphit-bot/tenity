@@ -40,7 +40,7 @@ const clip = (s, n) => String(s ?? "").slice(0, n);
 function countUnits(a) {
   let n = 0;
   for (const q of a.questions || []) {
-    if (q.type === "reading" || q.type === "listening") n += (q.items || []).length;
+    if (q.type === "reading" || q.type === "listening" || q.type === "passfix") n += (q.items || []).length;
     else if (q.type === "cloze") n += (q.blanks || []).length;
     else n += 1;
   }
