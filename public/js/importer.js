@@ -118,7 +118,8 @@
     '4. Với MỖI câu viết "explain" bằng tiếng Việt, chi tiết và đúng trọng tâm: nêu quy tắc ngữ pháp/từ vựng, dấu hiệu nhận biết, dịch nghĩa từ khó, và vì sao các đáp án còn lại sai. Có thể dùng **in đậm** cho từ khóa. Viết thêm "explainEn" là bản tiếng Anh ngắn gọn 1–2 câu.',
     '5. "answer" của câu có đáp án A/B/C/D là MỘT CHỮ CÁI (A, B, C, D…) theo thứ tự trong "options". KHÔNG ghi tiền tố "A." vào nội dung options.',
     '6. Dùng __chữ__ để gạch chân (bài phát âm/trọng âm: gạch chân phần cần chú ý, ví dụ "b__oo__k"). Ngoài __gạch chân__ và **in đậm** thì không dùng Markdown khác.',
-    '7. Giữ nguyên chữ hoa/thường và dấu câu của đề. Nhớ escape dấu ngoặc kép bên trong chuỗi JSON.',
+    '7. MỖI CÂU ĐÁNH SỐ trong đề (1, 2, 3…) là MỘT object riêng trong "questions". TUYỆT ĐỐI không gộp nhiều câu thành một đoạn văn hay một câu hỏi (chỉ cloze, reading, listening, passfix mới chứa nhiều ô con). VD đề "Write one word in each gap" có 6 câu → xuất 6 object type "fill", mỗi object một câu với đúng một chỗ trống {{…}}. Dòng yêu cầu chung của cả nhóm ghi vào "prompt" của câu ĐẦU TIÊN (các câu sau để "prompt": ""); nếu đề có tên phần/mục (A, B, G…) thì ghi vào "section" của câu đầu tiên.',
+    '8. Giữ nguyên chữ hoa/thường và dấu câu của đề. Nhớ escape dấu ngoặc kép bên trong chuỗi JSON.',
     '',
     'CHỌN "type" THEO DẠNG ĐỀ',
     '- mcq: trắc nghiệm A/B/C/D thông thường',
@@ -144,7 +145,7 @@
     '  { "type": "stress", "mode": "diff", "prompt": "Choose the word that has a different stress pattern.", "options": ["table", "begin", "happy", "lesson"], "answer": "B", "explain": "...", "explainEn": "...", "note": "" },',
     '  { "type": "stress", "mode": "syllable", "prompt": "Tap the stressed syllable.", "word": "important", "syllables": ["im", "por", "tant"], "stressedSyllable": 2, "explain": "...", "explainEn": "...", "note": "" },',
     '  { "type": "match", "prompt": "Match each word with its meaning.", "pairs": [ { "l": "happy", "r": "vui vẻ" }, { "l": "tired", "r": "mệt mỏi" } ], "explain": "...", "explainEn": "...", "note": "" },',
-    '  { "type": "fill", "prompt": "Fill in the blanks.", "text": "My brother {{plays}} football, but he {{doesn\'t|does not}} play tennis.", "bank": "play, plays", "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "fill", "prompt": "Write one word in each gap.", "section": "G", "text": "You didn\'t cheat {{in|on}} the exam, did you?", "bank": "", "explain": "...", "explainEn": "...", "note": "" },',
     '  { "type": "cloze", "passage": "Last summer, we [1] to Da Nang and [2] seafood.", "blanks": [ { "options": ["go", "went", "goes", "going"], "answer": "B", "explain": "...", "explainEn": "..." }, { "options": ["eat", "ate", "eaten", "eats"], "answer": "B", "explain": "...", "explainEn": "..." } ], "note": "" },',
     '  { "type": "reading", "passage": "Đoạn văn…", "items": [ { "prompt": "Câu hỏi?", "options": ["…", "…", "…", "…"], "answer": "C", "explain": "...", "explainEn": "..." } ], "note": "" },',
     '  { "type": "listening", "script": "Lời bài nghe (hoặc rỗng)", "maxPlays": 2, "items": [ { "prompt": "Câu hỏi?", "options": ["…", "…", "…", "…"], "answer": "A", "explain": "...", "explainEn": "..." } ], "note": "" },',
@@ -192,7 +193,7 @@
     if (idx == null) o._missing = true; return o;
   }
   const TYPE_ALIAS = { mcq: 'mcq', multiplechoice: 'mcq', pron: 'pron', pronunciation: 'pron', stress: 'stress', match: 'match', matching: 'match', fill: 'fill', cloze: 'cloze', reading: 'reading', listening: 'listening', order: 'order', rewrite: 'rewrite', errid: 'errid', finderror: 'errid', fixword: 'fixword', passfix: 'passfix', compose: 'compose', buildsentence: 'compose', speak: 'speak' };
-  function normQuestion(raw) {
+  function normOne(raw) {
     if (!raw || typeof raw !== 'object') throw new Error('mục không phải đối tượng');
     const type = TYPE_ALIAS[String(raw.type || '').toLowerCase().replace(/[^a-z]/g, '')];
     if (!type) throw new Error('không nhận ra type "' + raw.type + '"');
@@ -260,6 +261,29 @@
     }
     return Object.assign(base, ex, { prompt: str(raw.prompt) || 'Read the sentence aloud.', target: str(raw.target), ipa: str(raw.ipa), threshold: Number(raw.threshold) || 70 }); // speak
   }
+  // AI hay gộp cả nhóm câu "điền từ" vào 1 đoạn văn: tách lại thành từng câu riêng
+  function splitFillText(text) {
+    const has = (x) => /\{\{.*?\}\}/.test(x);
+    if ((String(text).match(/\{\{.*?\}\}/g) || []).length < 2) return null;
+    let chunks = String(text).split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    if (chunks.length < 2) chunks = String(text).split(/\s+(?=\d{1,2}[.)]\s)/).map((x) => x.trim()).filter(Boolean);
+    if (chunks.length < 2) chunks = String(text).split(/(?<=[.!?…])\s+(?=[A-Z“"'‘(])/).map((x) => x.trim()).filter(Boolean);
+    const out = []; chunks.forEach((c) => { c = c.replace(/^\(?\d{1,2}(?:[.)]\s*|\s+(?=[A-Z]))/, ''); if (has(c) || !out.length) out.push(c); else out[out.length - 1] += ' ' + c; });
+    return out.length >= 2 && out.every(has) ? out : null;
+  }
+  function normQuestion(raw) {
+    const q = normOne(raw);
+    if (q.type === 'fill') {
+      const parts = splitFillText(q.text);
+      if (parts) return parts.map((t, i) => {
+        const c = Object.assign({}, q, { id: uid(), text: t });
+        if (i > 0) { c.prompt = ''; delete c.section; c.explain = ''; c.explainEn = ''; c._note = 'Tự tách từ 1 câu gộp – hãy viết giải thích riêng cho câu này'; }
+        else c._note = 'Đã tự tách thành ' + parts.length + ' câu riêng – hãy viết giải thích cho từng câu';
+        return c;
+      });
+    }
+    return q;
+  }
   function extractJson(text) {
     let t = String(text || '').replace(/^﻿/, ''); const f = /```(?:json)?\s*([\s\S]*?)```/i.exec(t); if (f) t = f[1];
     const a = t.search(/[\[{]/); if (a < 0) return null; const close = t[a] === '{' ? '}' : ']', b = t.lastIndexOf(close); return b > a ? t.slice(a, b + 1) : null;
@@ -275,7 +299,7 @@
     }
     const arr = Array.isArray(data) ? data : (data.questions || data.items || []);
     const questions = [], errors = [];
-    arr.forEach((r, i) => { try { questions.push(normQuestion(r)); } catch (e) { errors.push('Mục ' + (i + 1) + ': ' + e.message); } });
+    arr.forEach((r, i) => { try { questions.push(...[].concat(normQuestion(r))); } catch (e) { errors.push('Mục ' + (i + 1) + ': ' + e.message); } });
     const meta = Array.isArray(data) ? {} : { title: str(data.title).trim(), titleEn: str(data.titleEn).trim(), notes: str(data.notes).trim() };
     return { questions, errors, meta };
   }
