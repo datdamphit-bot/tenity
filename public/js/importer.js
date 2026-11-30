@@ -131,6 +131,9 @@
     '- listening: bài nghe (đặt lời bài nghe vào "script" nếu đề có, không có thì để ""), kèm các câu hỏi trắc nghiệm',
     '- order: sắp xếp các từ/cụm thành câu hoàn chỉnh',
     '- rewrite: viết lại câu với từ gợi ý',
+    '- errid: tìm lỗi sai trong câu có 4 phần gạch chân A–D (học sinh chọn phần sai). Viết câu vào "sentence", gạch chân đúng 4 phần bằng __chữ__ theo thứ tự A,B,C,D; "answer" là chữ cái của phần sai; trong "explain" nêu cách sửa đúng',
+    '- fixword: câu có một từ **in đậm** dùng sai, học sinh gõ từ đúng. Viết câu vào "sentence" với từ sai trong **…**; "answers" là các từ đúng chấp nhận; nếu đề có khung từ cho sẵn thì ghi vào "bank"',
+    '- passfix: đoạn văn nhiều phần gạch chân __…__, mỗi phần có thể sai: học sinh gõ lại cho đúng hoặc gõ OK. Các "items" theo đúng thứ tự phần gạch chân; phần đúng sẵn thì "noError": true và "answers": []',
     '- compose: cho sẵn các từ/cụm rời, học sinh viết thành câu hoàn chỉnh (được thêm từ, chia động từ)',
     '',
     'ĐỊNH DẠNG (mỗi dạng một ví dụ, bỏ các trường không cần):',
@@ -146,6 +149,9 @@
     '  { "type": "reading", "passage": "Đoạn văn…", "items": [ { "prompt": "Câu hỏi?", "options": ["…", "…", "…", "…"], "answer": "C", "explain": "...", "explainEn": "..." } ], "note": "" },',
     '  { "type": "listening", "script": "Lời bài nghe (hoặc rỗng)", "maxPlays": 2, "items": [ { "prompt": "Câu hỏi?", "options": ["…", "…", "…", "…"], "answer": "A", "explain": "...", "explainEn": "..." } ], "note": "" },',
     '  { "type": "order", "prompt": "Put the words in the correct order.", "parts": ["She", "has lived", "in Hanoi", "since 2015."], "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "errid", "sentence": "The new __city__ library __near__ my house __built__ in 2010.", "prompt": "Find the mistake in the underlined parts.", "answer": "C", "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "fixword", "prompt": "Each bold word is in the wrong sentence. Write the correct word.", "sentence": "Are you really in **heart** of the new school policy?", "answers": ["favour"], "bank": "heart, general, fact, conclusion, favour, instance", "explain": "...", "explainEn": "...", "note": "" },',
+    '  { "type": "passfix", "passage": "Last year I __have gone__ to Hue. The food __was__ great.", "items": [ { "answers": ["went"], "explain": "...", "explainEn": "..." }, { "noError": true, "answers": [], "explain": "...", "explainEn": "..." } ], "note": "" },',
     '  { "type": "compose", "prompt": "Write complete sentences using the words given.", "words": ["she", "go", "school", "every day"], "answers": ["She goes to school every day."], "explain": "...", "explainEn": "...", "note": "" },',
     '  { "type": "rewrite", "prompt": "I haven\'t seen him for two years.", "cue": "last", "starter": "", "answers": ["The last time I saw him was two years ago."], "explain": "...", "explainEn": "...", "note": "" }',
     '] }',
@@ -185,7 +191,7 @@
     const o = { prompt: str(d.prompt), options, answer: idx == null ? 0 : idx, explain: str(d.explain), explainEn: str(d.explainEn) };
     if (idx == null) o._missing = true; return o;
   }
-  const TYPE_ALIAS = { mcq: 'mcq', multiplechoice: 'mcq', pron: 'pron', pronunciation: 'pron', stress: 'stress', match: 'match', matching: 'match', fill: 'fill', cloze: 'cloze', reading: 'reading', listening: 'listening', order: 'order', rewrite: 'rewrite', compose: 'compose', buildsentence: 'compose', speak: 'speak' };
+  const TYPE_ALIAS = { mcq: 'mcq', multiplechoice: 'mcq', pron: 'pron', pronunciation: 'pron', stress: 'stress', match: 'match', matching: 'match', fill: 'fill', cloze: 'cloze', reading: 'reading', listening: 'listening', order: 'order', rewrite: 'rewrite', errid: 'errid', finderror: 'errid', fixword: 'fixword', passfix: 'passfix', compose: 'compose', buildsentence: 'compose', speak: 'speak' };
   function normQuestion(raw) {
     if (!raw || typeof raw !== 'object') throw new Error('mục không phải đối tượng');
     const type = TYPE_ALIAS[String(raw.type || '').toLowerCase().replace(/[^a-z]/g, '')];
@@ -225,6 +231,23 @@
     if (type === 'order') {
       let parts = Array.isArray(raw.parts) ? raw.parts.map(str) : str(raw.sentence || raw.parts).split(/\s*\/\s*/);
       return Object.assign(base, ex, { prompt: str(raw.prompt) || 'Put the words in the correct order.', parts: parts.map((x) => x.trim()).filter(Boolean) });
+    }
+    if (type === 'errid') {
+      const sentence = str(raw.sentence || raw.prompt); const n = (sentence.match(/__.+?__/g) || []).length; const idx = toIdx(raw.answer, Math.max(n, 4));
+      const q = Object.assign(base, ex, { prompt: raw.sentence ? str(raw.prompt) : '', sentence, answer: idx == null ? 0 : idx });
+      if (!raw.sentence) { q.prompt = 'Identify the underlined part that must be changed to make the sentence correct.'; }
+      if (idx == null || n < 2) q._missing = true; return q;
+    }
+    if (type === 'fixword') {
+      const a = raw.answers != null ? raw.answers : raw.answer; const answers = (Array.isArray(a) ? a : (a ? [a] : [])).map(str).filter(Boolean);
+      const q = Object.assign(base, ex, { prompt: str(raw.prompt) || 'The word in bold is wrong. Write the correct word.', sentence: str(raw.sentence || raw.text), answers, bank: Array.isArray(raw.bank) ? raw.bank.join(', ') : str(raw.bank) }); if (!answers.length) q._missing = true; return q;
+    }
+    if (type === 'passfix') {
+      const passage = str(raw.passage); const n = (passage.match(/__.+?__/g) || []).length; const src = Array.isArray(raw.items) ? raw.items : [];
+      const items = []; for (let i = 0; i < Math.max(n, src.length); i++) { const it = src[i] || {}; const a = it.answers != null ? it.answers : it.answer; const answers = (Array.isArray(a) ? a : (a ? [a] : [])).map(str).filter(Boolean); items.push({ answers, noError: !!it.noError || (!answers.length && it.noError !== false && /^(ok|no error|none)$/i.test(str(a))), explain: str(it.explain), explainEn: str(it.explainEn) }); }
+      items.forEach((it) => { if (it.noError) it.answers = []; });
+      const q = Object.assign(base, { prompt: str(raw.prompt) || 'Each underlined part may contain a mistake. Correct it, or write OK if there is none.', passage, items });
+      if (items.some((it) => !it.noError && !it.answers.length) || !items.length) q._missing = true; return q;
     }
     if (type === 'compose') {
       const a = raw.answers != null ? raw.answers : raw.answer; const answers = (Array.isArray(a) ? a : (a ? [a] : [])).map(str).filter(Boolean);

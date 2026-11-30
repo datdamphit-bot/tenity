@@ -15,6 +15,7 @@
       const qid = q.id || ('q' + (qi + 1));
       const b = { q, qid, type: q.type, units: [] };
       if (q.type === 'reading' || q.type === 'listening') (q.items || []).forEach((it, i) => b.units.push({ id: qid + '.' + (i + 1), no: ++no, data: it, kind: 'mcq', sub: true }));
+      else if (q.type === 'passfix') (q.items || []).forEach((it, i) => b.units.push({ id: qid + '.' + (i + 1), no: ++no, data: it, kind: 'fixitem', sub: true, manual: true, idx: i }));
       else if (q.type === 'cloze') (q.blanks || []).forEach((it, i) => b.units.push({ id: qid + '.' + (i + 1), no: ++no, data: it, kind: 'mcq', sub: true, idx: i }));
       else b.units.push({ id: qid, no: ++no, data: q, kind: q.type });
       blocks.push(b);
@@ -192,6 +193,40 @@
       expectedText: () => parts.join(' '),
       mark: () => { locked = true; render(); },
       promptText: () => (d.prompt ? plain(d.prompt) + ' ' : '') + '(sắp xếp: ' + parts.slice().sort().join(' / ') + ')',
+    });
+    return impl;
+  }
+
+  /* ---- Tìm lỗi sai: 4 phần gạch chân A–D ---- */
+  const CIRC = ['Ⓐ', 'Ⓑ', 'Ⓒ', 'Ⓓ', 'Ⓔ', 'Ⓕ'];
+  function deriveErrid(q) {
+    const opts = []; const txt = String(q.sentence || q.prompt || '').replace(/__(.+?)__/g, (m, t) => { const i = opts.length; opts.push(t); return '__' + t + '__' + (CIRC[i] || ''); });
+    const head = q.sentence && q.prompt ? q.prompt + '\n' : '';
+    return { prompt: head + txt, options: opts, answer: q.answer, explain: q.explain, explainEn: q.explainEn, image: q.image };
+  }
+  /* ---- Sửa từ sai: câu có từ **in đậm** dùng sai → gõ từ đúng ---- */
+  function deriveFixword(q) {
+    const ans = (Array.isArray(q.answers) ? q.answers : String(q.answers || '').split('|')).map((x) => String(x).trim()).filter(Boolean);
+    return { prompt: q.prompt, text: String(q.sentence || q.text || '') + ' {{' + (ans.join('|') || '???') + '}}', bank: q.bank, explain: q.explain, explainEn: q.explainEn };
+  }
+  /* ---- Sửa lỗi trong đoạn văn: mỗi phần gạch chân → gõ lại cho đúng hoặc OK ---- */
+  const NOERR = ['ok', 'no error', 'no mistake', 'correct', 'đúng', 'không lỗi', 'khong loi', 'x', '✓', '✔', 'none'];
+  function fixitemImpl(d, no, orig) {
+    const answers = (Array.isArray(d.answers) ? d.answers : String(d.answers || '').split('|')).map((x) => String(x).trim()).filter(Boolean);
+    const noErr = !!d.noError;
+    const inp = h('input', { type: 'text', class: 'blank fixin', placeholder: '(' + no + ') ' + C.t('fixPh'), autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', size: 14 });
+    const impl = {};
+    inp.addEventListener('input', () => impl.onChange && impl.onChange());
+    const val = () => normRewrite(inp.value);
+    const ok = () => (noErr ? NOERR.includes(val()) : answers.some((a) => normRewrite(a) === val()));
+    Object.assign(impl, {
+      node: inp,
+      answered: () => inp.value.trim() !== '',
+      grade: () => ({ ok: inp.value.trim() !== '' && ok(), empty: inp.value.trim() === '' }),
+      userText: () => inp.value.trim(),
+      expectedText: () => (noErr ? C.t('fixNoErr') : answers.join(' / ')),
+      mark: (g) => { inp.disabled = true; inp.classList.add(g.ok ? 'ok' : 'bad'); },
+      promptText: () => 'Sửa lỗi (' + no + '): ' + plain(orig || ''),
     });
     return impl;
   }
@@ -392,7 +427,7 @@
     const contiguous = nos.every((n, i) => i === 0 || n === nos[i - 1] + 1);
     return contiguous ? nos[0] + '–' + nos[nos.length - 1] : nos.join(', ');
   };
-  const AUTO = new Set(['mcq', 'pron', 'stress']);
+  const AUTO = new Set(['mcq', 'pron', 'stress', 'errid']);
 
   function buildBlock(block, ctx, only) {
     const q = block.q;
@@ -412,7 +447,7 @@
         const g = impl.grade(); unit.g = g; unit.checked = true; impl.mark(g);
         const e = unit.explEl; e.hidden = false; e.className = 'expl ' + (g.ok ? 'ok' : 'bad');
         const user = impl.userText();
-        e.innerHTML = (unit.sub && block.type === 'cloze' ? '<b>(' + u.no + ')</b> ' : '') +
+        e.innerHTML = (unit.sub && (block.type === 'cloze' || block.type === 'passfix') ? '<b>(' + u.no + ')</b> ' : '') +
           '<div class="v">' + (g.ok ? '✔ ' + esc(C.t('correct')) : '✘ ' + esc(C.t('wrong'))) + '</div>' +
           (g.ok ? '' : '<div>' + esc(C.t('yourAns')) + ': <b>' + (user ? esc(user) : '<i>' + esc(C.t('none')) + '</i>') + '</b></div>') +
           '<div>' + esc(C.t('rightAns')) + ': <b>' + esc(impl.expectedText()) + '</b></div>' + explainHtml(u.data);
@@ -424,12 +459,12 @@
       };
       impl.onChange = () => {
         ctx.changed && ctx.changed();
-        if (ctx.instant && (AUTO.has(unit.kind) || unit.sub) && impl.answered()) unit.check();
+        if (ctx.instant && (AUTO.has(unit.kind) || (unit.sub && !unit.manual)) && impl.answered()) unit.check();
       };
       units.push(unit); return unit;
     };
     const withCheckBtn = (unit, host) => {
-      if (!ctx.instant || AUTO.has(unit.kind) || unit.sub) return;
+      if (!ctx.instant || AUTO.has(unit.kind) || (unit.sub && !unit.manual)) return;
       host.append(h('div', { style: { marginTop: '8px' } }, h('button', { type: 'button', class: 'btn sm alt', onclick: () => { if (unit.impl.answered()) unit.check(); else C.toast(C.t('none')); } }, '✓ ', ti('span', 'check'))));
     };
 
@@ -445,6 +480,27 @@
         card.append(h('div', { class: 'subq' }, h('div', { class: 'qprompt', html: '<span class="qno" style="margin-right:6px">' + u.no + '</span>' + fmt(u.data.prompt) }), img(u.data.image), unit.impl.node, unit.explEl));
       });
       if (transcriptEl) card.append(transcriptEl);
+    } else if (block.type === 'passfix') {
+      card.append(img(q.image));
+      if (q.prompt) card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) }));
+      card.append(ti('div', 'fixHint', { class: 'hint' }));
+      const pass = h('div', { class: 'passage' }); let k = 0;
+      String(q.passage || '').split(/(__.+?__)/).forEach((pc) => {
+        const m = /^__(.+)__$/.exec(pc);
+        if (!m) { if (pc) pass.append(h('span', { html: fmt(pc) })); return; }
+        const u = block.units[k++];
+        const und = h('span', { class: 'fix-und', html: '<u>' + esc(m[1]) + '</u><sup>' + (u ? u.no : '') + '</sup> ' });
+        if (!u) { pass.append(h('span', { html: '<u>' + esc(m[1]) + '</u> ' })); return; }
+        u.orig = m[1];
+        if (only && !only.has(u.id)) { pass.append(h('span', { html: esc(m[1]) + ' ' })); return; }
+        const unit = mkUnit(u, fixitemImpl(u.data, u.no, m[1]));
+        const btn = ctx.instant ? h('button', { type: 'button', class: 'btn sm alt', onclick: () => { if (unit.impl.answered()) unit.check(); else C.toast(C.t('none')); } }, '✓') : null;
+        pass.append(und, h('span', { class: 'fix-in' }, unit.impl.node, btn ? ' ' : null, btn || document.createDocumentFragment()), ' ');
+      });
+      card.append(pass);
+      shown.forEach((u) => { if (!units.some((x) => x.id === u.id)) { const unit = mkUnit(u, fixitemImpl(u.data, u.no, u.data.text || '')); card.append(h('div', { class: 'subq' }, h('b', { text: '(' + u.no + ') ' }), unit.impl.node)); } });
+      units.sort((a, b) => a.no - b.no);
+      units.forEach((u) => card.append(u.explEl));
     } else if (block.type === 'cloze') {
       card.append(img(q.image));
       const pass = h('div', { class: 'passage' });
@@ -462,7 +518,7 @@
       units.forEach((u) => card.append(u.explEl));
     } else {
       const u = shown[0];
-      let impl;
+      let impl, dq = null;
       if (u.kind === 'stress' && q.mode === 'syllable') impl = syllableImpl(q);
       else if (u.kind === 'mcq' || u.kind === 'pron' || u.kind === 'stress') impl = mcqImpl(q, 'q' + block.qid, ctx, { speak: u.kind !== 'mcq' });
       else if (u.kind === 'fill') impl = fillImpl(q);
@@ -470,11 +526,17 @@
       else if (u.kind === 'order') impl = orderImpl(q);
       else if (u.kind === 'rewrite') impl = rewriteImpl(q);
       else if (u.kind === 'compose') impl = composeImpl(q);
+      else if (u.kind === 'errid') { dq = deriveErrid(q); impl = mcqImpl(dq, 'q' + block.qid, Object.assign({}, ctx, { shuffleOptions: false }), {}); }
+      else if (u.kind === 'fixword') { dq = deriveFixword(q); impl = fillImpl(dq); }
       else if (u.kind === 'speak') impl = speakImpl(q);
       else { card.append(h('div', { class: 'hint', text: 'Loại câu không hỗ trợ: ' + u.kind })); return { el: card, units: [] }; }
       const unit = mkUnit(u, impl);
       card.append(img(q.image));
-      if (u.kind === 'mcq' || u.kind === 'pron' || u.kind === 'stress') card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) }));
+      if (u.kind === 'errid') card.append(h('div', { class: 'qprompt', html: fmt(dq.prompt).replace(/\n/g, '<br>') }));
+      else if (u.kind === 'fixword') {
+        if (q.prompt) card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) }));
+        if (q.bank) card.append(h('div', { class: 'bank' }, ti('b', 'bank'), ...String(q.bank).split(/[,;/]/).map((w) => w.trim()).filter(Boolean).map((w) => h('span', { text: w }))));
+      } else if (u.kind === 'mcq' || u.kind === 'pron' || u.kind === 'stress') card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) }));
       else if (u.kind === 'fill') {
         if (q.prompt) card.append(h('div', { class: 'qprompt', html: fmt(q.prompt) }));
         if (q.bank) card.append(h('div', { class: 'bank' }, ti('b', 'bank'), ...String(q.bank).split(/[,;/]/).map((w) => w.trim()).filter(Boolean).map((w) => h('span', { text: w }))));

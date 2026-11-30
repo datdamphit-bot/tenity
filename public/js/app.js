@@ -110,7 +110,7 @@
     }
   }
   function countUnits(a) {
-    let n = 0; (a.questions || []).forEach((q) => { n += (q.type === 'reading' || q.type === 'listening') ? (q.items || []).length : q.type === 'cloze' ? (q.blanks || []).length : 1; }); return n;
+    let n = 0; (a.questions || []).forEach((q) => { n += (q.type === 'reading' || q.type === 'listening') ? (q.items || []).length : q.type === 'cloze' ? (q.blanks || []).length : q.type === 'passfix' ? (q.items || []).length : 1; }); return n;
   }
 
   /* ----- Điều hướng ----- */

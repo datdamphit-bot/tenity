@@ -7,7 +7,7 @@
   const LET = 'ABCDEFGH';
   const TYPES = [
     ['mcq', 'Trắc nghiệm', '🔘'], ['pron', 'Phát âm', '🔊'], ['match', 'Nối nghĩa', '🔗'], ['fill', 'Điền từ', '✏️'],
-    ['cloze', 'Đục lỗ', '🕳️'], ['reading', 'Đọc hiểu', '📖'], ['order', 'Sắp xếp câu', '🧩'], ['rewrite', 'Viết lại câu', '🔁'], ['compose', 'Viết câu từ từ gợi ý', '✍️'], ['stress', 'Trọng âm', '🎯'], ['listening', 'Bài nghe', '🎧'], ['speak', 'Đọc & chấm phát âm', '🎤'],
+    ['cloze', 'Đục lỗ', '🕳️'], ['reading', 'Đọc hiểu', '📖'], ['order', 'Sắp xếp câu', '🧩'], ['rewrite', 'Viết lại câu', '🔁'], ['compose', 'Viết câu từ từ gợi ý', '✍️'], ['errid', 'Tìm lỗi sai (A–D)', '🔍'], ['fixword', 'Sửa từ sai', '🩹'], ['passfix', 'Sửa lỗi đoạn văn', '📝'], ['stress', 'Trọng âm', '🎯'], ['listening', 'Bài nghe', '🎧'], ['speak', 'Đọc & chấm phát âm', '🎤'],
   ];
   const typeName = (t) => (TYPES.find((x) => x[0] === t) || [0, t])[1];
   let site = C.mergeSite(null), cur = null, dirty = false, tab = 'list', asgList = [], rte = null;
@@ -167,6 +167,9 @@
     stress: () => ({ type: 'stress', mode: 'diff', prompt: 'Choose the word that has a different stress pattern from the others.', options: ['', '', '', ''], answer: 0, word: '', syllables: [], explain: '', explainEn: '' }),
     listening: () => ({ type: 'listening', audio: '', drive: '', script: '', maxPlays: 0, items: [{ prompt: '', options: ['', '', '', ''], answer: 0, explain: '', explainEn: '' }] }),
     speak: () => ({ type: 'speak', prompt: 'Read the sentence aloud.', target: '', ipa: '', threshold: 70, explain: '', explainEn: '' }),
+    errid: () => ({ type: 'errid', prompt: 'Identify the underlined part that must be changed to make the sentence correct.', sentence: '', answer: 0, explain: '', explainEn: '' }),
+    fixword: () => ({ type: 'fixword', prompt: 'The word in bold is wrong. Write the correct word.', sentence: '', answers: [], bank: '', explain: '', explainEn: '' }),
+    passfix: () => ({ type: 'passfix', prompt: 'Each underlined part may contain a mistake. Correct it, or write OK if there is none.', passage: '', items: [] }),
     compose: () => ({ type: 'compose', prompt: 'Write a complete sentence using the words below.', words: [], answers: [], starter: '', explain: '', explainEn: '' }),
     rewrite: () => ({ type: 'rewrite', prompt: '', cue: '', starter: '', answers: [], explain: '', explainEn: '' }),
   };
@@ -254,6 +257,39 @@
         F('Cách viết để máy đọc đúng (tuỳ chọn)', input(q, 'ttsText', { ph: 'thought, thought' }), 'Chỉ dùng khi không có file thu âm. Nếu máy nuốt âm cuối, thử lặp từ hoặc thêm dấu câu: “thought, thought” hoặc “thought.” – chữ hiện cho học sinh vẫn giữ nguyên.'),
         F('Các cách máy có thể nghe ra mà vẫn tính ĐÚNG (tuỳ chọn)', input(q, 'accept', { ph: 'threw, true' }), 'Máy hay nghe từ đồng âm thành từ khác (VD: bạn đọc đúng “through” nhưng máy ghi “threw”). Ghi các kết quả đó vào đây, ngăn bằng dấu phẩy.'),
         F('Điểm tối thiểu để tính đúng (%)', input(q, 'threshold', { type: 'number', ph: '70' }), 'Gợi ý: 1 từ → 100, câu ngắn → 70–80. Chấm bằng nhận dạng giọng nói của trình duyệt nên có thể nghe nhầm các từ đồng âm hoặc giọng nặng; đừng đặt quá cao. Chạy tốt nhất trên Chrome/Edge và cần cho phép micro.'), explainFields(q));
+    } else if (q.type === 'errid') {
+      const parts = () => (String(q.sentence || '').match(/__.+?__/g) || []).map((x) => x.slice(2, -2));
+      const radios = h('div', { class: 'row' });
+      const drawR = () => { radios.innerHTML = ''; const ps = parts(); (ps.length ? ps : ['', '', '', '']).forEach((t, i) => { const r = h('input', { type: 'radio', name: 'ea' + (q.id || ''), checked: q.answer === i }); r.addEventListener('change', () => { q.answer = i; touch(); }); radios.append(h('label', { class: 'row', style: { gap: '4px', marginRight: '10px' } }, r, h('b', { text: 'ⒶⒷⒸⒹⒺⒻ'[i] }), ' ', t)); }); };
+      const sen = input(q, 'sentence', { rows: 2, ph: 'The new __city__ library __near__ my house __built__ in 2010.', on: () => {} }); sen.addEventListener('input', drawR); drawR();
+      box.append(F('Yêu cầu (tuỳ chọn)', input(q, 'prompt', { rows: 1 })), imageField(q),
+        F('Câu có các phần gạch chân (viết __phần__ cho mỗi phần A, B, C, D theo thứ tự)', sen, 'Học sinh sẽ thấy câu có các phần gạch chân đánh dấu Ⓐ Ⓑ Ⓒ Ⓓ và chọn phần sai.'),
+        F('Phần SAI là', radios), explainFields(q));
+    } else if (q.type === 'fixword') {
+      const ans = h('input', { class: 'ctl', placeholder: 'favour' }); ans.value = (q.answers || []).join(' | ');
+      ans.addEventListener('input', () => { q.answers = ans.value.split('|').map((x) => x.trim()).filter(Boolean); touch(); });
+      box.append(F('Yêu cầu', input(q, 'prompt', { rows: 1 })), imageField(q),
+        F('Câu (từ dùng sai đặt trong **…**)', input(q, 'sentence', { rows: 2, ph: 'Are you really in **heart** of the new school policy?' }), 'Từ trong ** ** sẽ hiện in đậm. Học sinh gõ từ đúng vào ô trống ở cuối câu.'),
+        F('Từ đúng (nhiều đáp án chấp nhận thì ngăn bằng dấu |)', ans),
+        F('Khung từ cho sẵn (tuỳ chọn)', input(q, 'bank', { ph: 'heart, general, fact, conclusion, favour, instance' })), explainFields(q));
+    } else if (q.type === 'passfix') {
+      const list = h('div', {});
+      const nParts = () => (String(q.passage || '').match(/__.+?__/g) || []).map((x) => x.slice(2, -2));
+      const sync = () => { const ps = nParts(); while (q.items.length < ps.length) q.items.push({ answers: [], noError: false, explain: '', explainEn: '' }); if (q.items.length > ps.length) q.items.length = ps.length; draw(); };
+      const draw = () => {
+        list.innerHTML = ''; const ps = nParts();
+        q.items.forEach((it, i) => {
+          const a = h('input', { class: 'ctl', placeholder: 'went | has gone' }); a.value = (it.answers || []).join(' | '); a.disabled = !!it.noError;
+          a.addEventListener('input', () => { it.answers = a.value.split('|').map((x) => x.trim()).filter(Boolean); touch(); });
+          const cb = h('input', { type: 'checkbox', checked: !!it.noError }); cb.addEventListener('change', () => { it.noError = cb.checked; if (cb.checked) { it.answers = []; a.value = ''; } a.disabled = cb.checked; touch(); });
+          list.append(h('div', { class: 'sub' }, h('b', { text: '(' + (i + 1) + ') ' }), h('u', { text: ps[i] || '' }),
+            h('div', { class: 'row', style: { marginTop: '6px' } }, h('div', { class: 'grow' }, F('Sửa đúng thành (nhiều cách thì ngăn bằng |)', a)), h('label', { class: 'row', style: { gap: '4px' } }, cb, ' Phần này KHÔNG có lỗi')), explainFields(it)));
+        });
+        if (!q.items.length) list.append(h('div', { class: 'hint', text: 'Chưa có phần gạch chân. Viết __chữ__ trong đoạn văn rồi bấm “Cập nhật”.' }));
+      };
+      const pa = input(q, 'passage', { rows: 7, ph: 'Last year I __have gone__ to Hue. The food __was__ great…', on: () => {} }); pa.addEventListener('blur', sync); draw();
+      box.append(F('Yêu cầu (tuỳ chọn)', input(q, 'prompt', { rows: 1 })), imageField(q),
+        F('Đoạn văn (đặt __…__ quanh mỗi phần cần xét, kể cả phần không có lỗi)', h('div', {}, pa, h('button', { type: 'button', class: 'btn sm alt', onclick: sync }, '⟳ Cập nhật các phần gạch chân'))), list);
     } else if (q.type === 'compose') {
       const ans = h('textarea', { rows: 3, placeholder: 'She goes to school every day.' }); ans.value = (q.answers || []).join('\n');
       ans.addEventListener('input', () => { q.answers = ans.value.split('\n').map((s) => s.trim()).filter(Boolean); touch(); });
@@ -284,11 +320,14 @@
     else if (q.type === 'stress') { if (q.mode === 'syllable') { if (!String(q.word || '').trim()) w.push('Thiếu từ cần xét'); if ((q.syllables || []).length < 2) w.push('Cần tách ít nhất 2 âm tiết'); } else mcqCheck(q, ''); }
     else if (q.type === 'listening') { if (!q.audio && !q.drive && !String(q.script || '').trim()) w.push('Chưa có file nghe, link Drive hay script'); if (!(q.items || []).length) w.push('Chưa có câu hỏi con'); (q.items || []).forEach((b, i) => mcqCheck(b, 'Câu con ' + (i + 1))); }
     else if (q.type === 'speak') { if (!String(q.target || '').trim()) w.push('Chưa nhập từ/câu cần đọc'); }
+    else if (q.type === 'errid') { const n = (String(q.sentence || '').match(/__.+?__/g) || []).length; if (n < 2) w.push('Cần gạch chân ít nhất 2 phần bằng __…__'); else if (q.answer >= n) w.push('Phần sai nằm ngoài các phần gạch chân'); }
+    else if (q.type === 'fixword') { if (!(q.answers || []).length) w.push('Chưa có từ đúng'); if (!/\*\*.+?\*\*/.test(String(q.sentence || ''))) w.push('Nên đặt từ sai trong **…**'); if (!String(q.sentence || '').trim()) w.push('Thiếu câu'); }
+    else if (q.type === 'passfix') { if (!(q.items || []).length) w.push('Chưa có phần gạch chân __…__'); (q.items || []).forEach((it, i) => { if (!it.noError && !(it.answers || []).length) w.push('Phần (' + (i + 1) + ') chưa có đáp án'); }); }
     else if (q.type === 'compose') { if (!(q.answers || []).length) w.push('Chưa có đáp án'); if ((q.words || []).length < 2) w.push('Cần ít nhất 2 từ/cụm cho sẵn'); }
     else if (q.type === 'rewrite') { if (!(q.answers || []).length) w.push('Chưa có đáp án'); if (!String(q.prompt || '').trim()) w.push('Thiếu câu gốc'); }
     return w;
   }
-  const qSummary = (q) => plain(q.target || q.word || q.prompt || q.text || q.passage || q.script || (q.parts || []).join(' ') || '').replace(/\{\{|\}\}/g, '').slice(0, 70);
+  const qSummary = (q) => plain(q.target || q.word || q.sentence || q.prompt || q.text || q.passage || q.script || (q.parts || []).join(' ') || '').replace(/\{\{|\}\}/g, '').slice(0, 70);
 
   /* ---------- Giao diện chung ---------- */
   function modal(content, title) {
@@ -491,7 +530,7 @@
     function drawQs() {
       qbox.innerHTML = ''; let total = 0;
       cur.questions.forEach((q, i) => {
-        total += (q.type === 'reading' || q.type === 'listening') ? q.items.length : q.type === 'cloze' ? q.blanks.length : 1;
+        total += (q.type === 'reading' || q.type === 'listening') ? q.items.length : q.type === 'cloze' ? q.blanks.length : q.type === 'passfix' ? (q.items || []).length : 1;
         const warns = validate(q);
         const move = (d) => (e) => { e.preventDefault(); e.stopPropagation(); const j = i + d; if (j < 0 || j >= cur.questions.length) return; [cur.questions[i], cur.questions[j]] = [cur.questions[j], cur.questions[i]]; touch(); drawQs(); };
         const sbtn = (label, title, fn, cls) => h('button', { type: 'button', class: 'btn sm ' + (cls || ''), title, onclick: fn }, label);
