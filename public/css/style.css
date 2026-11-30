@@ -266,3 +266,7 @@ pre.code{background:#2b2a4c;color:#fff;padding:12px;border-radius:12px;overflow:
 input.fixin{min-width:130px;padding:3px 8px;border:2px dashed color-mix(in srgb,var(--c1,#e85d9a) 55%,white);border-radius:10px;font:inherit;background:#fff}
 input.fixin.ok{border-style:solid;border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,white)}
 input.fixin.bad{border-style:solid;border-color:var(--bad2);background:color-mix(in srgb,var(--bad2) 12%,white)}
+/* đề bài dạng sửa lỗi: chữ thường, từ sai nổi bật bằng gạch chân sóng */
+.qcard[data-type=fixword] .qprompt,.qcard[data-type=passfix] .qprompt,.qcard[data-type=errid] .qprompt{font-weight:400}
+.qcard[data-type=fixword] .qprompt b{font-weight:800;text-decoration:underline wavy var(--bad2,#e0524d);text-decoration-thickness:2px;text-underline-offset:5px;background:color-mix(in srgb,var(--bad2,#e0524d) 12%,transparent);border-radius:4px;padding:0 3px}
+.qcard[data-type=errid] u.ul{text-decoration-thickness:2px;text-underline-offset:4px;font-weight:600}
